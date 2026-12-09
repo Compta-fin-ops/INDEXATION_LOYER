@@ -1,0 +1,10 @@
+# Dépendances directes de la console, avec leurs planchers. Ce fichier se modifie à la main ;
+# requirements.txt en est tiré, versions et empreintes figées (voir docs/installation.md, « Dépendances »).
+openpyxl>=3.1,<4
+defusedxml>=0.7
+reportlab>=4
+fastapi>=0.115
+uvicorn>=0.29
+jinja2>=3.1
+python-multipart>=0.0.18
+keyring>=24

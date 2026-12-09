@@ -28,7 +28,8 @@ rem Composants : installes au premier lancement, puis seulement si une mise a jo
 fc /b requirements.txt ".venv\requirements.installees.txt" >nul 2>nul
 if errorlevel 1 (
   echo Installation des composants, quelques minutes la premiere fois...
-  ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :erreur
+  rem versions et empreintes figees : pip refuse tout composant qui ne correspond pas exactement a la liste
+  ".venv\Scripts\python.exe" -m pip install --require-hashes -r requirements.txt || goto :erreur
   copy /y requirements.txt ".venv\requirements.installees.txt" >nul
 )
 

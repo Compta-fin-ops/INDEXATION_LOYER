@@ -31,6 +31,19 @@ if exist "data\cabinet.sqlite" if exist ".venv\Scripts\python.exe" (
 rem 2. Le fichier des indices INSEE est celui du depot : une copie locale modifiee bloquerait la mise a jour
 git checkout -- data/indices 2>nul
 
+rem 2 bis. Le poste de production suit la branche "production" : elle n'avance que sur decision du cabinet
+for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD') do set BRANCHE=%%b
+if not "%BRANCHE%"=="production" (
+  echo.
+  echo Ce dossier suit la branche "%BRANCHE%", qui recoit les developpements en cours.
+  echo Le poste de production doit suivre la branche "production".
+  choice /c ON /m "Basculer ce dossier sur la branche production maintenant (O = oui, N = rester sur %BRANCHE%)"
+  if not errorlevel 2 (
+    git fetch origin production || goto :erreur
+    git checkout production || goto :erreur
+  )
+)
+
 rem 3. Mise a jour. L'option ff-only refuse toute fusion : en cas de doute, rien n'est change.
 for /f "delims=" %%v in ('git rev-parse --short HEAD') do set AVANT=%%v
 echo Recuperation de la derniere version...
@@ -39,7 +52,7 @@ for /f "delims=" %%v in ('git rev-parse --short HEAD') do set APRES=%%v
 
 rem 4. Dependances, au cas ou la nouvelle version en demande une de plus
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -m pip install -q -r requirements.txt || goto :erreur
+  ".venv\Scripts\python.exe" -m pip install -q --require-hashes -r requirements.txt || goto :erreur
   ".venv\Scripts\python.exe" -c "import console; print('Version installee :', console.__version__)"
 )
 

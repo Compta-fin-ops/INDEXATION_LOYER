@@ -60,7 +60,7 @@ Documentation : [docs/console.md](docs/console.md).
 ## Installation et premier usage
 
 ```bash
-pip install -r requirements.txt
+pip install --require-hashes -r requirements-dev.txt
 python -m indexation_loyer init "SCI DES HALLES" --siren 123456789 [--baux config/baux_modele.csv]
 #   -> suivi/SCI_DES_HALLES_indexation_loyers.xlsx : dupliquer le Modèle par bail, coller les indices, c'est tout
 # alimentation des indices par le script :

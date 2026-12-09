@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+      - run: pip install --require-hashes -r requirements-dev.txt
       - run: python -m pytest -q tests
       - name: Interroger la BDM INSEE
         run: python -m indexation_loyer fetch-indices
@@ -29,3 +29,11 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data/indices/indices_insee.csv
           git diff --cached --quiet && echo "Aucune nouvelle valeur" || git commit -m "indices: mise à jour INSEE $(date -u +%Y-%m-%d)" && git push
+      - name: Reporter les indices sur la branche de production
+        # la branche production ne reçoit le code que sur décision du cabinet ; les indices, eux, n'attendent pas
+        run: |
+          SOURCE=$(git rev-parse HEAD)
+          git fetch origin production:refs/remotes/origin/production || { echo "Pas de branche production"; exit 0; }
+          git checkout -B production origin/production
+          git checkout "$SOURCE" -- data/indices/indices_insee.csv
+          git diff --cached --quiet && echo "Production déjà à jour" || { git commit -m "indices: mise à jour INSEE $(date -u +%Y-%m-%d)" && git push origin production; }

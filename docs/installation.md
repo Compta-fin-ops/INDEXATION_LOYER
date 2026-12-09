@@ -24,13 +24,12 @@ py --version
 
 Sur la page GitHub du dépôt `INDEXATION_LOYER` :
 
-1. choisir la branche `claude/suivi-reindexations-loyers-ag5rbc` dans le sélecteur de branche (la console n'est
-   pas encore dans la branche principale) ;
+1. choisir la branche `production` dans le sélecteur de branche : c'est la version validée par le cabinet ;
 2. bouton vert « Code », puis « Download ZIP » ;
 3. extraire le ZIP dans un dossier stable, par exemple `Documents\console-loyers`. Éviter un dossier
    synchronisé (OneDrive, SharePoint) : la base y serait copiée hors du poste.
 
-Avec Git installé, l'équivalent est `git clone` puis `git checkout claude/suivi-reindexations-loyers-ag5rbc`.
+Avec Git installé, l'équivalent est `git clone` puis `git checkout production`.
 
 ## 3. Lancer
 
@@ -51,7 +50,7 @@ Dans PowerShell, depuis le dossier extrait :
 
 ```
 py -3 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m pip install --require-hashes -r requirements.txt
 .venv\Scripts\python -m console --base data\cabinet.sqlite utilisateur creer
 .venv\Scripts\python -m console --base data\cabinet.sqlite serve
 ```
@@ -69,7 +68,7 @@ sur `mettre_a_jour.bat`, qui rapporte aussi les derniers indices INSEE. Le passa
 
    ```
    cd $HOME\Documents
-   git clone -b claude/suivi-reindexations-loyers-ag5rbc https://github.com/Compta-fin-ops/INDEXATION_LOYER.git console-loyers-git
+   git clone -b production https://github.com/Compta-fin-ops/INDEXATION_LOYER.git console-loyers-git
    ```
 
    Le dépôt étant privé, une fenêtre s'ouvre la première fois pour s'identifier sur GitHub.
@@ -100,7 +99,7 @@ Le script sauvegarde la base avant de commencer et refuse d'agir en cas de doute
 
 Avec GitHub Desktop : se connecter avec son compte GitHub, menu « File », « Clone repository », choisir
 `INDEXATION_LOYER` et un dossier dans `Documents`, puis sélectionner la branche
-`claude/suivi-reindexations-loyers-ag5rbc` dans « Current Branch ». Reprendre ensuite les données comme à
+`production` dans « Current Branch ». Reprendre ensuite les données comme à
 l'étape 4 ci-dessus. `mettre_a_jour.bat` ne fonctionne pas avec cette voie : GitHub Desktop garde son propre Git.
 
 **Avec GitHub Desktop, ne jamais cliquer sur « Commit » ni sur « Push ».** L'application sert ici à recevoir
@@ -185,3 +184,32 @@ Le dossier `data` contient tout ce qui vous appartient : la base (`cabinet.sqlit
   les mots de passe circuleraient en clair sur le réseau. C'est l'étape d'hébergement.
 - **Pas de connexion à Pennylane** tant qu'aucun jeton n'est déclaré sur le poste. La console fonctionne sans :
   baux, révisions, courriers et pièces jointes n'en dépendent pas.
+
+## Branche de production et dépendances figées
+
+| Branche | Ce qu'elle porte | Qui la suit |
+|---|---|---|
+| `production` | La dernière version validée par le cabinet. Elle n'avance que sur décision explicite | Le poste où tournent les dossiers réels |
+| `claude/suivi-reindexations-loyers-ag5rbc` | Les développements en cours, et les indices INSEE relevés chaque lundi | Un second dossier d'essai, si l'on veut regarder une version avant de la valider |
+
+**Passer un poste existant sur `production`.** Dans GitHub Desktop : « Fetch origin », puis choisir `production`
+dans « Current Branch ». Avec `mettre_a_jour.bat` : il le propose lui-même au prochain lancement. La base, les
+pièces et les sauvegardes ne bougent pas : elles sont hors du dépôt.
+
+**Promouvoir une version.** Quand une version de la branche de travail est validée, elle est fusionnée dans
+`production`. Le poste la reçoit à la mise à jour suivante. Les indices INSEE, eux, sont reportés sur
+`production` chaque lundi par le relevé automatique, sans attendre une promotion.
+
+**Dépendances.** `requirements.txt` fige la version exacte et l'empreinte de chaque composant, pour Windows comme
+pour Linux ; l'installation se fait avec `--require-hashes`, et pip refuse tout fichier qui ne correspond pas.
+Il est tiré de `requirements.in`, seul fichier à modifier à la main :
+
+```
+uv pip compile requirements.in --universal --generate-hashes --python-version 3.11 --exclude-newer AAAA-MM-JJ -o requirements.txt
+uv pip compile requirements-dev.in --universal --generate-hashes --python-version 3.11 --exclude-newer AAAA-MM-JJ -o requirements-dev.txt
+```
+
+`--exclude-newer` écarte ce qui a été publié depuis moins de deux semaines : une version toute récente d'un
+composant n'entre pas en production le jour de sa sortie. `requirements-dev.txt` ajoute les outils de test,
+inutiles sur le poste de production. Refaire ce verrouillage de temps en temps, pour recevoir les correctifs de
+sécurité des composants, puis relancer les tests avant de promouvoir.
