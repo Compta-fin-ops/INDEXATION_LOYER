@@ -96,6 +96,18 @@ viseraient plus la bonne année.
 Le loyer en vigueur calculé dans l'aperçu est le contrôle à faire avant de confirmer : s'il diffère du loyer
 facturé aujourd'hui, le trimestre de départ ou la méthode du fichier est à revoir.
 
+### Préparer le fichier d'import à partir de factures
+
+Le dossier `skills/reprise-baux-depuis-factures/` contient une procédure pour Claude (`SKILL.md`), utilisable
+dans une conversation hors de ce dépôt : on lui fournit les factures de loyer d'un dossier, elle rend le
+classeur d'import, feuille « Baux », et une feuille « Contrôle » qui dit pour chaque valeur si elle a été lue,
+calculée, déduite ou reste à confirmer. Son script contrôle le fichier avec les règles de l'import ; un test du
+dépôt vérifie que ses colonnes restent celles de la console.
+
+La colonne « Reprise : historique à porter sur les factures » reçoit les lignes de révision de la mention
+des anciennes factures, une par ligne. La console écrit elle-même l'indice et le loyer de départ, puis les
+révisions qu'elle calcule.
+
 ### Reprendre un ancien classeur
 
 ```bash
