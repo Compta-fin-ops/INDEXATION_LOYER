@@ -219,3 +219,82 @@ def test_supprimer_un_bail_archive_sans_trace_dans_pennylane(console):
     from console import ecriture
     journal_dossier = ecriture.journal(cx, "HALLES")
     assert journal_dossier and all(e["bail_id"] != nouveau for e in journal_dossier)
+
+
+# ------------------------------------------------------------------ archiver et supprimer une société
+def test_archiver_une_societe_la_sort_du_suivi_et_retire_ses_jetons(console, monkeypatch):
+    from console import jetons
+    c, cx, bail_id, tmp = console
+    jetons.enregistrer("PENNYLANE_TOKEN_HALLES", "jeton-de-lecture-suffisamment-long")
+    jetons.enregistrer("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-d-ecriture-suffisamment-long")
+    validation = client_connecte(c.app, tmp / "base.sqlite", "validation")
+    assert validation.post("/dossiers/HALLES/archiver", data={"motif": "x"}).status_code == 403          # administrateur seulement
+    assert "indiquer le motif" in c.post("/dossiers/HALLES/archiver", data={"motif": ""}).text
+    r = c.post("/dossiers/HALLES/archiver", data={"motif": "Client parti"})
+    assert "Société archivée le" in r.text and "Motif : Client parti" in r.text and "Désarchiver la société" in r.text
+    assert not jetons.source("PENNYLANE_TOKEN_HALLES") and not jetons.source("PENNYLANE_TOKEN_HALLES_ECRITURE")   # coffre vidé
+    # elle sort de toutes les listes ; rien n'est effacé
+    for url in ("/", "/baux", "/?etape=creer", "/indices"):
+        assert "SCI des Halles" not in c.get(url).text, url
+    reglages = c.get("/reglages").text
+    assert "1 société(s) archivée(s)" in reglages and "/dossiers/HALLES/modifier" in reglages
+    assert c.get("/api/synthese").json()["nb_baux"] == 0 and cx.execute("SELECT COUNT(*) AS n FROM baux").fetchone()["n"] == 1
+    # « Actualiser » ne lit plus Pennylane pour elle
+    monkeypatch.setattr("console.pennylane_api.urllib.request.urlopen", lambda *a, **k: pytest.fail("aucune lecture pour une société archivée"))
+    c.post("/actions/synchroniser")
+    # tout se consulte, rien ne se modifie : la société, ses baux, ses jetons, ses créations
+    assert c.get("/dossiers/HALLES").status_code == 200 and c.get(f"/baux/{bail_id}").status_code == 200
+    for url, donnees in (("/dossiers/HALLES", {"nom": "Autre"}), ("/dossiers/HALLES/baux", BAIL), (f"/baux/{bail_id}", BAIL),
+                         ("/dossiers/HALLES/jeton", {"jeton": "x" * 40}), ("/dossiers/HALLES/mode-finalisation", {"mode": "email", "confirme": "oui"}),
+                         (f"/baux/{bail_id}/archiver", {"motif": "x"}), (f"/baux/{bail_id}/abonnement", {"empreinte": "x", "confirmation": "B01"})):
+        assert c.post(url, data=donnees).status_code == 409, url
+    assert c.get(f"/baux/{bail_id}/modifier").status_code == 409
+    assert cx.execute("SELECT nom FROM dossiers").fetchone()["nom"] == "SCI des Halles"
+    # un import ne peut pas y ajouter de baux, et son code reste pris
+    from console import import_tableur
+    analyse = import_tableur.analyser(cx, [{"n": 2, "dossier": "HALLES", "locataire": "L", "local": "X", "date_effet": "2024-01-01",
+                                            "loyer_initial_annuel": "1000"}], {}, AUJ)
+    assert not analyse["possible"] and "archivée" in analyse["lignes"][0]["erreurs"][0]
+    assert c.post("/dossiers", data={"code": "HALLES", "nom": "Autre SCI"}).status_code == 400
+    # réversible ; les jetons sont à redéposer
+    r = c.post("/dossiers/HALLES/desarchiver")
+    assert "de nouveau suivie" in r.text and "SCI des Halles" in c.get("/baux").text and not jetons.source("PENNYLANE_TOKEN_HALLES")
+    assert c.post("/dossiers/HALLES", data={"nom": "SCI des Halles"}, follow_redirects=False).status_code == 303
+
+
+def test_supprimer_une_societe_archivee_sans_bail_ni_trace(console):
+    c, cx, bail_id, tmp = console
+    cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
+                  VALUES (700, 'HALLES', 4242, 'Loyer', 'in_progress', 'awaiting_validation', '2026-04-01', NULL, 'monthly', 1, 2000)""")
+    cx.execute("INSERT INTO clients_pennylane (id, dossier, nom) VALUES (4242, 'HALLES', 'Boulangerie Martin')")
+    cx.commit()
+    assert "archiver d&#39;abord la société" in c.post("/dossiers/HALLES/supprimer", data={"confirmation": "HALLES"}).text
+    c.post("/dossiers/HALLES/archiver", data={"motif": "Créée par erreur"})
+    assert "saisir le code de la société" in c.post("/dossiers/HALLES/supprimer", data={"confirmation": "QUAIS"}).text
+    # refusée tant qu'il reste un bail, même archivé
+    r = c.post("/dossiers/HALLES/supprimer", data={"confirmation": "HALLES"})
+    assert "il lui reste 1 bail/baux" in r.text and "Suppression impossible" in r.text
+    # le bail d'une société archivée se supprime après désarchivage de la société : on passe par là
+    c.post("/dossiers/HALLES/desarchiver")
+    c.post(f"/baux/{bail_id}/archiver", data={"motif": "Créé par erreur"})
+    c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B01"})
+    assert cx.execute("SELECT COUNT(*) AS n FROM baux").fetchone()["n"] == 0
+    c.post("/dossiers/HALLES/archiver", data={"motif": "Créée par erreur"})
+    # refusée s'il reste un envoi réel au journal
+    cx.execute("""INSERT INTO envois (horodatage, dossier, bail_id, bail_code, locataire, cle, empreinte, corps, etat, mode)
+                  VALUES ('2026-11-20T10:00:00', 'HALLES', 99, 'B09', 'Ancien', 'HALLES|B09|2027-01-01', 'e', '{}', 'créé', 'pennylane')""")
+    cx.commit()
+    assert "envoi(s) vers Pennylane" in c.post("/dossiers/HALLES/supprimer", data={"confirmation": "HALLES"}).text
+    cx.execute("UPDATE envois SET mode='simulation'")
+    cx.commit()
+    r = c.post("/dossiers/HALLES/supprimer", data={"confirmation": "halles"})
+    assert "Société SCI des Halles supprimée" in r.text and "Base sauvegardée avant" in r.text
+    for table in ("dossiers", "abonnements", "clients_pennylane", "factures", "synchros"):
+        assert cx.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"] == 0, table
+    assert cx.execute("SELECT COUNT(*) AS n FROM envois").fetchone()["n"] == 1                 # journal conservé
+    assert "SCI des Halles" in cx.execute("SELECT detail FROM historique WHERE action='Société supprimée'").fetchone()["detail"]
+    assert len(list((tmp / "sauvegardes").glob("console-*.sqlite"))) == 2                     # une pour le bail, une pour la société
+    for url in ("/", "/baux", "/envois", "/reglages", "/indices", "/import"):
+        assert c.get(url).status_code == 200, url
+    assert c.get("/dossiers/HALLES").status_code == 404
+    assert c.post("/dossiers", data={"code": "HALLES", "nom": "SCI des Halles"}, follow_redirects=False).status_code == 303   # code de nouveau libre

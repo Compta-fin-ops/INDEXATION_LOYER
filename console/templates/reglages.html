@@ -3,6 +3,7 @@
 {% block contenu %}
 <h1>Réglages</h1>
 <p class="sous-titre">Ce qui ne sert pas tous les jours : les sociétés et leur connexion à Pennylane, l'import, les indices, les comptes.</p>
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 <div class="carte">
   <div class="titre-actions"><h2>Sociétés</h2><span><a class="bouton" href="/nouveau-dossier">Nouvelle société</a> <a class="bouton" href="/import">Importer sociétés et baux (Excel, CSV)</a></span></div>
   <div class="defile"><table>
@@ -19,6 +20,8 @@
     {% else %}<tr><td colspan="5" class="discret">Aucune société. <a href="/nouveau-dossier">Créer la première</a>, ou <a href="/import">importer un fichier</a>.</td></tr>{% endfor %}
     </tbody>
   </table></div>
+  {% if archivees %}<p class="petit discret" style="margin: 12px 0 0">{{ archivees | length }} société(s) archivée(s), hors suivi :
+    {% for d in archivees %}<a href="/dossiers/{{ d.code }}/modifier">{{ d.nom }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
 <div class="deux">
   <div class="carte"><h2>Indices INSEE</h2><p style="margin: 0">Les séries ILC, ILAT, ICC et IRL relevées, et les réindexations qui attendent un indice. <a class="fort" href="/indices">Voir les indices</a></p></div>

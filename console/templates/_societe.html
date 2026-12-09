@@ -2,6 +2,10 @@
 <div class="fil"><a href="/baux">Baux</a> / {{ d.nom }}</div>
 <h1>{{ d.nom }}</h1>
 <p class="sous-titre">{{ d.code }}{% if d.siren %} · SIREN {{ d.siren }}{% endif %}{% set col = collectes.get(d.code) %}{% if col and not col.message %} · Pennylane lu le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.abonnements }} abonnement(s), {{ col.factures }} facture(s){% endif %}</p>
+{% if d.archive %}<div class="mode-finalisation finalized">
+  <div class="titre">Société archivée le {{ d.archive[:10] | date_fr }}</div>
+  <div>Motif : {{ d.archive_motif or 'non précisé' }}. Archivée par {{ d.archive.split(' · ')[-1] }}. Elle n'est plus suivie : ni lecture de Pennylane, ni réindexation, ni création, et ses jetons ont quitté le coffre. Ses baux, l'historique et le journal sont conservés ; tout se consulte, rien ne se modifie.</div>
+</div>{% endif %}
 <nav class="onglets">
   <a href="/dossiers/{{ d.code }}" class="{{ 'actif' if onglet == 'baux' }}">Baux</a>
   <a href="/dossiers/{{ d.code }}/clients" class="{{ 'actif' if onglet == 'clients' }}">Clients Pennylane</a>

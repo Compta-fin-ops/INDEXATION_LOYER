@@ -189,6 +189,7 @@ def lire(nom: str, contenu: bytes) -> list[dict]:
 def analyser(cx: sqlite3.Connection, lignes: list[dict], indices: dict, aujourdhui: date) -> dict:
     """Contrôle chaque ligne sans rien écrire. Chaque ligne reçoit un état : créer, ignorer (déjà présent) ou erreur."""
     existants = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
+    archivees = {r["code"] for r in cx.execute("SELECT code FROM dossiers WHERE archive IS NOT NULL")}
     pris: dict[str, set[str]] = {}
     for r in cx.execute("SELECT dossier, code FROM baux"):
         pris.setdefault(r["dossier"], set()).add(r["code"])
@@ -200,6 +201,8 @@ def analyser(cx: sqlite3.Connection, lignes: list[dict], indices: dict, aujourdh
         dossier = (l.get("dossier") or "").strip().upper()
         if not re.fullmatch(r"[A-Z0-9_]{2,12}", dossier):
             erreurs.append("Code dossier : 2 à 12 lettres majuscules, chiffres ou soulignés.")
+        if dossier in archivees:
+            erreurs.append(f"Société {dossier} archivée : la désarchiver avant d'y importer des baux.")
         societe = {c: (l.get(c) or "").strip() for c in CHAMPS_SOCIETE}
         societe["siren"] = societe["siren"].replace(" ", "")
         if dossier and dossier not in existants:

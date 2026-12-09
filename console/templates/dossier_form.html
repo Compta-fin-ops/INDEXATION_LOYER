@@ -6,6 +6,7 @@
 <p class="sous-titre">Une société bailleresse. Les coordonnées servent à l'en-tête et à la signature des courriers.</p>
 {% else %}{{ S.entete(societe, 'societe', collectes) }}{% endif %}
 {% for e in erreurs %}<div class="bandeau erreur">{{ e }}</div>{% endfor %}
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 <form method="post" action="{{ '/dossiers' if creation else '/dossiers/' ~ d.code }}" class="carte">
   <div class="formulaire">
     <label>Code du dossier{% if creation %}<input name="code" value="{{ d.code or '' }}" required maxlength="12" placeholder="HALLES">{% else %}<input value="{{ d.code }}" disabled>{% endif %}<span class="aide">Court, sans espace. Il ne change plus ensuite.</span></label>
@@ -19,6 +20,28 @@
     <label class="large">Nom technique du jeton Pennylane, facultatif<input name="variable_jeton" value="{{ d.variable_jeton or '' }}" placeholder="PENNYLANE_TOKEN_{{ d.code or 'CODE' }}" autocomplete="off">
       <span class="aide">À laisser vide : il est attribué tout seul quand vous déposez le jeton dans l'onglet « Connexion Pennylane » de la société. Ce champ reçoit un nom, jamais le jeton.</span></label>
   </div>
-  <p class="actions"><button class="principal" type="submit">Enregistrer</button> <a class="bouton" href="{{ '/' if creation else '/dossiers/' ~ d.code }}">Annuler</a></p>
+  {% if not (societe and societe.archive) %}<p class="actions"><button class="principal" type="submit">Enregistrer</button> <a class="bouton" href="{{ '/reglages' if creation else '/dossiers/' ~ d.code }}">Annuler</a></p>{% endif %}
 </form>
+{% if not creation and utilisateur.role == 'administrateur' %}
+<div class="carte" id="archive">
+  <h2>{{ 'Supprimer cette société' if societe.archive else 'Archiver cette société' }}</h2>
+  {% if not societe.archive %}
+  <p class="petit" style="margin-top: 0">Archiver sort la société du suivi sans rien effacer : elle disparaît des listes, des réindexations et des créations, Pennylane n'est plus lu pour elle, et ses deux jetons sont retirés du coffre de ce poste. Ses baux, l'historique et le journal restent. C'est réversible, à ceci près que les jetons seront à redéposer. Penser à révoquer les jetons dans Pennylane.</p>
+  <form method="post" action="/dossiers/{{ d.code }}/archiver" class="confirmation">
+    <label>Motif de l'archivage<input type="text" name="motif" required maxlength="300" placeholder="Client parti, société créée par erreur…" style="min-width: 340px"></label>
+    <button type="submit">Archiver la société</button>
+  </form>
+  {% else %}
+  <form method="post" action="/dossiers/{{ d.code }}/desarchiver" style="margin: 0 0 14px"><button type="submit">Désarchiver la société</button></form>
+  {% if obstacles %}
+  <p class="petit" style="margin: 0"><span class="fort">Suppression impossible :</span> {{ obstacles | join(' ; ') }}. La société reste archivée.</p>
+  {% else %}
+  <p class="petit" style="margin-top: 0">Réservé à une société créée par erreur ou vidée de ses baux. La suppression efface la fiche et ce qui avait été lu dans Pennylane pour elle (abonnements, factures, clients). L'historique et le journal ne sont pas purgés, et la base est sauvegardée juste avant.</p>
+  <form method="post" action="/dossiers/{{ d.code }}/supprimer" class="confirmation">
+    <label>Pour confirmer, saisir le code de la société <span class="fort">{{ d.code }}</span><input type="text" name="confirmation" autocomplete="off" required></label>
+    <button type="submit" class="danger">Supprimer définitivement</button>
+  </form>
+  {% endif %}{% endif %}
+</div>
+{% endif %}
 {% endblock %}

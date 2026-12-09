@@ -109,7 +109,7 @@ def importer_classeur(cx: sqlite3.Connection, chemin: Path, code_dossier: str | 
 
 def synchroniser(cx: sqlite3.Connection, client: Client, codes: list[str] | None = None, source: str = "") -> list[dict]:
     """Remplace les abonnements et factures de chaque dossier par l'état lu dans Pennylane."""
-    codes = codes or [r["code"] for r in cx.execute("SELECT code FROM dossiers ORDER BY code")]
+    codes = codes or [r["code"] for r in cx.execute("SELECT code FROM dossiers WHERE archive IS NULL ORDER BY code")]
     bilan = []
     for code in codes:
         horodatage = datetime.now().isoformat(timespec="seconds")
@@ -216,7 +216,8 @@ def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | 
     decisions: dict[int, dict[int, str]] = {}
     for r in cx.execute("SELECT bail_id, numero, decision FROM decisions"):
         decisions.setdefault(r["bail_id"], {})[r["numero"]] = r["decision"]
-    filtre, args = ("WHERE code=?", (code,)) if code else ("", ())
+    # une société archivée n'est plus suivie : elle n'entre dans aucune liste, sauf demande expresse de sa propre fiche
+    filtre, args = ("WHERE code=?" + ("" if archives else " AND archive IS NULL"), (code,)) if code else ("WHERE archive IS NULL", ())
     sortie = []
     for d in cx.execute(f"SELECT * FROM dossiers {filtre} ORDER BY nom", args).fetchall():
         lire = lambda table, ordre: [dict(r) for r in cx.execute(

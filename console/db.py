@@ -210,7 +210,8 @@ CREATE INDEX IF NOT EXISTS ix_fac_client ON factures(dossier, customer_id);
 MIGRATIONS = {
     "dossiers": (("forme", "TEXT DEFAULT ''"), ("adresse", "TEXT DEFAULT ''"), ("signataire", "TEXT DEFAULT ''"),
                  ("qualite_signataire", "TEXT DEFAULT 'Gérant'"), ("ville_signature", "TEXT DEFAULT ''"), ("sandbox_confirme", "TEXT"),
-                 ("mode_finalisation", "TEXT DEFAULT 'awaiting_validation'"), ("societe_pennylane", "INTEGER")),
+                 ("mode_finalisation", "TEXT DEFAULT 'awaiting_validation'"), ("societe_pennylane", "INTEGER"),
+                 ("archive", "TEXT"), ("archive_motif", "TEXT DEFAULT ''")),
     "baux": (("loyer_prochain_annuel", "REAL"), ("date_revision_suivante", "TEXT"), ("calcule", "INTEGER DEFAULT 0"),
              ("type_bail", "TEXT DEFAULT 'Commercial'"), ("adresse_locataire", "TEXT DEFAULT ''"),
              ("trimestre_base", "TEXT DEFAULT ''"), ("periodicite_revision_ans", "INTEGER DEFAULT 1"),
@@ -256,7 +257,11 @@ def sauvegarder(cx: sqlite3.Connection, dossier: Path) -> Path:
     """Copie cohérente de la base, horodatée, par l'API de sauvegarde de SQLite."""
     from datetime import datetime
     dossier.mkdir(parents=True, exist_ok=True)
-    cible = dossier / f"console-{datetime.now():%Y%m%d-%H%M%S}.sqlite"
+    base = f"console-{datetime.now():%Y%m%d-%H%M%S}"
+    cible, n = dossier / f"{base}.sqlite", 1
+    while cible.exists():                            # deux sauvegardes dans la même seconde : jamais l'une sur l'autre
+        n += 1
+        cible = dossier / f"{base}-{n}.sqlite"
     copie = sqlite3.connect(str(cible))
     try:
         cx.backup(copie)

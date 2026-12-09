@@ -20,7 +20,7 @@
     "L'indice du {trimestre_reference} n'ayant pas encore été publié par l'INSEE, le loyer actuel de {loyer_precedent_echeance} hors taxes par échéance {periodicite} continue d'être facturé à titre provisoire. Le nouveau loyer et le rappel correspondant vous seront notifiés dès publication."
   ],
   "cloture": "Nous restons à votre disposition pour tout renseignement et vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées.",
-  "mention_bas_de_page": "Courrier généré par le suivi des indexations du cabinet – indices INSEE série {indice} (idbank {idbank}). Document d'information ; seules les stipulations du bail font foi.",
+  "mention_bas_de_page": "Document préparé par le Cabinet MCL",
   "virement": "Le nouveau montant s'applique à compter de l'échéance de {mois_revision}. Si vous réglez votre loyer par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} par {unite}, au lieu de {total_ttc_precedent}.",
   "rappel_hausse": "Le cas échéant, le complément dû depuis le {date_revision} vous sera facturé séparément.",
   "rappel_baisse": "Le cas échéant, la somme versée en trop depuis le {date_revision} vous sera remboursée ou imputée sur une prochaine échéance."

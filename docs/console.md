@@ -75,6 +75,24 @@ bail a une trace dans Pennylane : un envoi réel au journal, ou une facture port
 bail reste archivé, ce qui conserve le lien entre la console et ce qui a été créé. L'historique et le journal
 des envois ne sont jamais purgés ; ils gardent le code et le locataire du bail supprimé.
 
+### Archiver ou supprimer une société
+
+Même principe que pour un bail, un cran au-dessus, et réservé à un administrateur.
+
+| Geste | Effet |
+|---|---|
+| Archiver (onglet « Société », motif obligatoire) | La société sort des listes, des réindexations, des éditions et des créations ; « Actualiser » ne lit plus Pennylane pour elle ; ses deux jetons sont retirés du coffre du poste. Ses baux, l'historique et le journal restent. Elle se retrouve dans « Réglages », sous la liste des sociétés |
+| Désarchiver | Elle est de nouveau suivie. Les jetons sont à redéposer |
+| Supprimer | Efface la fiche et ce qui avait été lu dans Pennylane pour elle (abonnements, factures, clients), après sauvegarde de la base |
+
+Une société archivée, et chacun de ses baux, passent en lecture seule : toute modification est refusée tant
+qu'elle n'est pas désarchivée. Un import ne peut pas y ajouter de baux, et son code reste pris.
+
+La suppression est refusée tant qu'il reste un bail à la société, même archivé, ou qu'un envoi réel vers
+Pennylane figure au journal pour elle. Pour supprimer les baux d'une société archivée, la désarchiver, supprimer
+ses baux un par un, puis l'archiver de nouveau. Un jeton fourni par une variable d'environnement ne peut pas être
+retiré par la console : le message le signale. Dans tous les cas, révoquer les jetons dans Pennylane.
+
 ### Mise en forme des éditions
 
 Les quatre éditions PDF suivent la charte graphique du cabinet, reprise dans `indexation_loyer/charte.py` :

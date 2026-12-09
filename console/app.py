@@ -90,6 +90,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
+        if chemin.startswith("/dossiers/") and chemin.endswith(("/archiver", "/desarchiver")) and methode == "POST":
+            return "administrateur"                      # archiver une société retire aussi ses jetons
         if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation", "/acquitter", "/supprimer")) and methode == "POST"):
             return "administrateur"                      # comptes, jetons Pennylane, mode de finalisation, envoi incertain acquitté
         if methode in ("GET", "HEAD", "OPTIONS") or chemin in ("/compte", "/deconnexion"):
@@ -140,6 +142,15 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             requis = role_requis(request.method, chemin)
             if not comptes.peut(u["role"], requis):
                 return gabarits.TemplateResponse(request, "refus.html", contexte(request, page="", requis=requis), status_code=403)
+        if not lecture and not chemin.endswith(("/desarchiver", "/supprimer")):
+            vise = re.match(r"^/dossiers/([A-Za-z0-9_]+)(?:/|$)", chemin)
+            bail_vise = re.match(r"^/baux/(\d+)(?:/|$)", chemin)
+            code_vise = vise.group(1).upper() if vise else None
+            if bail_vise:
+                ligne = cx.execute("SELECT dossier FROM baux WHERE id=?", (int(bail_vise.group(1)),)).fetchone()
+                code_vise = ligne["dossier"] if ligne else None
+            if code_vise and societe_archivee(code_vise):
+                return PlainTextResponse("Société archivée : elle se consulte, elle ne se modifie plus. La désarchiver d'abord.", status_code=409)
         if not lecture:
             try:
                 await asyncio.wait_for(request.body(), DELAI_CORPS)
@@ -152,6 +163,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 return await suite(request)
         finally:
             referentiel.auteur_courant.reset(jeton_auteur)
+
+    def societe_archivee(code: str) -> bool:
+        r = cx.execute("SELECT archive FROM dossiers WHERE code=?", (code,)).fetchone()
+        return r is not None and bool(r["archive"])
 
     def analyses(code: str | None = None, archives: bool = False) -> list[dict]:
         """Analyse de chaque dossier. Les baux archivés n'y entrent pas, sauf `archives=True` (fiche d'un bail archivé)."""
@@ -227,7 +242,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     def collectes() -> dict[str, dict]:
         """Dernière collecte Pennylane de chaque dossier : date, volumes lus, ou message d'échec."""
-        raccordes = {r["code"] for r in cx.execute("SELECT code, variable_jeton FROM dossiers") if jetons.source(r["variable_jeton"])}
+        raccordes = {r["code"] for r in cx.execute("SELECT code, variable_jeton FROM dossiers WHERE archive IS NULL") if jetons.source(r["variable_jeton"])}
         return {r["dossier"]: dict(r) for r in cx.execute(
             """SELECT s.* FROM synchros s JOIN (SELECT dossier, MAX(id) AS id FROM synchros GROUP BY dossier) d ON d.id = s.id
                WHERE s.source='pennylane'""") if r["dossier"] in raccordes}        # un dossier sans jeton n'a pas d'échec à montrer
@@ -562,7 +577,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     @app.get("/dossiers/{code}", response_class=HTMLResponse)
     def dossier(request: Request, code: str, message: str = ""):
         """Fiche d'une société, onglet « Baux » : le même tableau que l'accueil, pour cette société seule."""
-        an = analyses(code)
+        an = analyses(code, archives=societe_archivee(code))
         if not an:
             raise HTTPException(404, "Dossier inconnu")
         societes, _ = composer(an)
@@ -617,10 +632,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return page_clients(request, code, message=f"{changes} bail/baux rattaché(s) ou modifié(s)." if changes else "Aucun changement.")
 
     # ------------------------------------------------------------------ dossiers
-    def page_dossier_form(request: Request, d: dict, erreurs: list[str], creation: bool, statut: int = 200):
+    def page_dossier_form(request: Request, d: dict, erreurs: list[str], creation: bool, statut: int = 200, message: str = ""):
         societe = None if creation else dossier_ou_404(d["code"])           # l'en-tête à onglets montre la société enregistrée
         return gabarits.TemplateResponse(request, "dossier_form.html", contexte(
-            request, page="reglages" if creation else "baux", d=d, erreurs=erreurs, creation=creation, societe=societe),
+            request, page="reglages" if creation else "baux", d=d, erreurs=erreurs, creation=creation, societe=societe,
+            obstacles=[] if creation else obstacles_suppression_societe(d["code"]), message=message),
             status_code=statut)
 
     def valider_dossier(champs: dict[str, str], creation: bool) -> tuple[dict, list[str]]:
@@ -670,11 +686,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return RedirectResponse(f"/dossiers/{d['code']}", status_code=303)
 
     @app.get("/dossiers/{code}/modifier", response_class=HTMLResponse)
-    def dossier_modifier(request: Request, code: str):
+    def dossier_modifier(request: Request, code: str, message: str = "", erreur: str = ""):
         d = cx.execute("SELECT * FROM dossiers WHERE code=?", (code,)).fetchone()
         if d is None:
             raise HTTPException(404, "Dossier inconnu")
-        return page_dossier_form(request, dict(d), [], False)
+        return page_dossier_form(request, dict(d), [erreur] if erreur else [], False, message=message)
 
     @app.post("/dossiers/{code}")
     async def dossier_enregistrer(request: Request, code: str):
@@ -698,6 +714,90 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             referentiel.tracer(cx, "Dossier modifié", "Champs : " + ", ".join(changes), code)
         cx.commit()
         return RedirectResponse(f"/dossiers/{code}", status_code=303)
+
+    def retour_societe(code: str, **kw) -> RedirectResponse:
+        return RedirectResponse(f"/dossiers/{code}/modifier?{urllib.parse.urlencode(kw)}", status_code=303)
+
+    def retirer_jetons(d: dict) -> list[str]:
+        """Retire du coffre les jetons de lecture et d'écriture d'une société. Retourne ceux qu'il a fallu laisser."""
+        restants = []
+        for variable in (d.get("variable_jeton") or "", ecriture.variable_jeton_ecriture(d.get("variable_jeton") or "")):
+            if not variable:
+                continue
+            if jetons.source(variable) == "coffre":
+                try:
+                    jetons.retirer(variable)
+                except Exception:
+                    pass
+            if jetons.source(variable):                  # variable d'environnement, ou coffre inaccessible : à retirer à la main
+                restants.append(variable)
+        verifications.clear()
+        return restants
+
+    @app.post("/dossiers/{code}/archiver")
+    async def dossier_archiver(request: Request, code: str):
+        """Sort la société du suivi sans rien effacer : plus de lecture de Pennylane, plus de réindexation, plus de
+        création, et ses jetons quittent le coffre. Ses baux, l'historique et le journal restent. Réversible."""
+        d = dossier_ou_404(code)
+        motif = (await formulaire(request)).get("motif", "").strip()[:300]
+        if d.get("archive"):
+            return retour_societe(code, erreur="Cette société est déjà archivée.")
+        if not motif:
+            return retour_societe(code, erreur="Archivage refusé : indiquer le motif (client parti, société créée par erreur…).")
+        restants = retirer_jetons(d)
+        cx.execute("UPDATE dossiers SET archive=?, archive_motif=? WHERE code=?",
+                   (f"{datetime.now().isoformat(timespec='seconds')} · {request.state.utilisateur['identifiant']}", motif, code))
+        referentiel.tracer(cx, "Société archivée", f"{d['nom']} · motif : {motif} · jetons retirés du coffre"
+                           + (f", sauf {', '.join(restants)}" if restants else ""), code)
+        cx.commit()
+        return retour_societe(code, message="Société archivée : elle n'est plus suivie et ses jetons ont quitté le coffre. Rien n'a été effacé."
+                              + (f" À retirer à la main, hors du coffre : {', '.join(restants)}." if restants else ""))
+
+    @app.post("/dossiers/{code}/desarchiver")
+    async def dossier_desarchiver(request: Request, code: str):
+        d = dossier_ou_404(code)
+        if not d.get("archive"):
+            return retour_societe(code, erreur="Cette société n'est pas archivée.")
+        cx.execute("UPDATE dossiers SET archive=NULL, archive_motif='' WHERE code=?", (code,))
+        referentiel.tracer(cx, "Société désarchivée", d["nom"], code)
+        cx.commit()
+        return retour_societe(code, message="Société désarchivée : elle est de nouveau suivie. Ses jetons Pennylane sont à redéposer.")
+
+    def obstacles_suppression_societe(code: str) -> list[str]:
+        """Ce qui interdit de supprimer une société : un bail restant, même archivé, ou une trace d'elle dans Pennylane."""
+        motifs = []
+        baux = cx.execute("SELECT COUNT(*) AS n FROM baux WHERE dossier=?", (code,)).fetchone()["n"]
+        if baux:
+            motifs.append(f"il lui reste {baux} bail/baux, archivés compris : les supprimer d'abord, un par un")
+        reels = cx.execute("SELECT COUNT(*) AS n FROM envois WHERE dossier=? AND mode<>'simulation'", (code,)).fetchone()["n"]
+        if reels:
+            motifs.append(f"{reels} envoi(s) vers Pennylane figure(nt) au journal pour cette société : ce qui a été créé là-bas existe toujours")
+        return motifs
+
+    @app.post("/dossiers/{code}/supprimer")
+    async def dossier_supprimer(request: Request, code: str):
+        """Efface une société créée par erreur, ou vidée de ses baux. Réservé à un administrateur, pour une société déjà
+        archivée, sans bail et sans trace dans Pennylane ; la base est sauvegardée juste avant."""
+        d = dossier_ou_404(code)
+        champs = await formulaire(request)
+        if not d.get("archive"):
+            return retour_societe(code, erreur="Suppression refusée : archiver d'abord la société.")
+        if champs.get("confirmation", "").strip().upper() != code.upper():
+            return retour_societe(code, erreur=f"Suppression refusée : saisir le code de la société, {code}, pour confirmer.")
+        motifs = obstacles_suppression_societe(code)
+        if motifs:
+            return retour_societe(code, erreur="Suppression refusée : " + " ; ".join(motifs) + ". La société reste archivée.")
+        sauvegarde = db.sauvegarder(cx, Path(chemin_db).parent / "sauvegardes").name if str(chemin_db) != ":memory:" else ""
+        restants = retirer_jetons(d)
+        for table in ("factures", "abonnements", "clients_pennylane", "synchros"):      # ce qui avait été lu dans Pennylane
+            cx.execute(f"DELETE FROM {table} WHERE dossier=?", (code,))
+        cx.execute("DELETE FROM dossiers WHERE code=?", (code,))
+        referentiel.tracer(cx, "Société supprimée", f"{d['nom']} · SIREN {d.get('siren') or '—'} · archivée pour : {d.get('archive_motif') or ''}"
+                           + (f" · sauvegarde {sauvegarde}" if sauvegarde else "") + (f" · jetons restés hors du coffre : {', '.join(restants)}" if restants else ""), code)
+        cx.commit()
+        return RedirectResponse("/reglages?" + urllib.parse.urlencode(
+            {"message": f"Société {d['nom']} supprimée." + (f" Base sauvegardée avant : {sauvegarde}." if sauvegarde else "")
+                        + (f" À retirer à la main : {', '.join(restants)}." if restants else "")}), status_code=303)
 
     def page_pennylane(request: Request, d: dict, bilan: dict | None = None, erreur: str = "", message: str = "", statut: int = 200,
                        bilan_ecriture: dict | None = None):
@@ -860,6 +960,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         b = ligne_bail(bail_id)
         if b.get("archive"):
             raise HTTPException(409, "Bail archivé : le désarchiver avant de le modifier ou de préparer une création.")
+        if societe_archivee(b["dossier"]):
+            raise HTTPException(409, "Société archivée : la désarchiver avant de modifier ses baux ou de préparer une création.")
         return b
 
     def revisions(b: dict) -> tuple:
@@ -962,7 +1064,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     @app.get("/baux/{bail_id}", response_class=HTMLResponse)
     def bail(request: Request, bail_id: int, message: str = "", erreur: str = ""):
         b = ligne_bail(bail_id)
-        an = analyses(b["dossier"], archives=bool(b.get("archive")))
+        gele = bool(b.get("archive")) or societe_archivee(b["dossier"])       # bail ou société archivés : consultation seule
+        an = analyses(b["dossier"], archives=gele)
         a = an[0]
         s = next(x for x in a["situations"] if x.bail["id"] == bail_id)
         ligne = next(l for l in composer(an)[0][0]["lignes"] if l["sit"].bail["id"] == bail_id)
@@ -987,7 +1090,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if s.rappel and s.rappel["echeances"] and s.rappel_facture is None and s.rappel["montant"] > 0:
             etapes.append({"texte": f"Facturer le rappel de loyer : {s.rappel['echeances']} échéance(s) à l'ancien loyer depuis le "
                                     f"{_date_fr(s.rappel['depuis'])}.", "lien": f"/baux/{bail_id}/rappel", "bouton": "Préparer le rappel"})
-        if b.get("archive"):                             # consultation seule : rien à faire, rien à proposer
+        if gele:                                         # consultation seule : rien à faire, rien à proposer
             etapes, s.proposition = [], None
         corps = json.dumps(s.proposition["corps"], ensure_ascii=False, indent=2) if s.proposition else None
         lignes, dec, alerte_indice = [], {}, None
@@ -1163,7 +1266,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             except ValueError:
                 continue
             b = cx.execute("SELECT * FROM baux WHERE id=?", (bail_id,)).fetchone()
-            if b is None or not b["calcule"] or b["archive"]:
+            if b is None or not b["calcule"] or b["archive"] or societe_archivee(b["dossier"]):
                 continue
             d = referentiel.decisions_du_bail(cx, bail_id).get(numero, {})
             referentiel.enregistrer_decision(cx, dict(b), numero, d.get("decision") or DECISIONS[0], d.get("commentaire") or "", envoye_le)
@@ -1331,7 +1434,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 series.append({"code": code, "dernieres": valeurs[-5:][::-1], "releve": max(o.date_extraction for o in valeurs)})
         table, suivi = calcul.table_indices(obs), []
         noms = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
-        for b in map(dict, cx.execute("SELECT * FROM baux WHERE calcule=1 AND date_effet IS NOT NULL AND archive IS NULL ORDER BY dossier, code").fetchall()):
+        for b in map(dict, cx.execute("SELECT * FROM baux WHERE calcule=1 AND date_effet IS NOT NULL AND archive IS NULL AND dossier IN "
+                                       "(SELECT code FROM dossiers WHERE archive IS NULL) ORDER BY dossier, code").fetchall()):
             dec = {n: d["decision"] for n, d in referentiel.decisions_du_bail(cx, b["id"]).items()}
             _, lignes = referentiel.reviser(b, table, dec, jour())
             echues_sans_indice = [l for l in lignes if l.statut == calcul.STATUT_ATTENDU]
@@ -1345,7 +1449,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def collecter(code: str | None = None) -> list[dict]:
         from .pennylane_api import ClientReel
         variables = {r["code"]: r["variable_jeton"] for r in cx.execute(
-            "SELECT code, variable_jeton FROM dossiers WHERE source_referentiel<>?", (FICTIF,))}   # jamais le fictif
+            "SELECT code, variable_jeton FROM dossiers WHERE source_referentiel<>? AND archive IS NULL", (FICTIF,))}   # ni le fictif, ni une société archivée
         if code and code not in variables:
             return [{"dossier": code, "ok": False, "message": "dossier fictif : aucune collecte"}]
         # « Actualiser » ne lit que les dossiers raccordés : un dossier sans jeton n'est pas un échec
@@ -1404,8 +1508,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         Retourne {envoi, etat, erreur, statut}. `envoi` vaut None si rien n'a été tenté : l'erreur dit pourquoi."""
         refus = lambda erreur, statut: {"envoi": None, "etat": "", "erreur": erreur, "statut": statut}
         bail_vise = ligne_bail(bail_id)
-        if bail_vise.get("archive"):                     # jamais de création pour un bail archivé, même par un formulaire ancien
-            return refus("Bail archivé : aucune création. Le désarchiver d'abord.", 409)
+        if bail_vise.get("archive") or societe_archivee(bail_vise["dossier"]):     # même par un formulaire ancien
+            return refus("Bail ou société archivés : aucune création. Désarchiver d'abord.", 409)
         code_dossier = bail_vise["dossier"]
         if relire and not sans_appel(code_dossier):      # relecture de Pennylane juste avant d'écrire
             if not all(x["ok"] for x in collecter(code_dossier)):
@@ -1646,7 +1750,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             nb_creations=len(creations), nb_prets=sum(1 for c in creations if c["pret"]),
             sans_relecture=sorted({c["mode"] for c in creations if c["pret"] and c["mode"] != ecriture.MODE_IMPOSE}),
             nb_courriers=sum(1 for l in lignes if l["courrier"] == "a_envoyer"),
-            noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers ORDER BY nom")}), status_code=statut)
+            noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers WHERE archive IS NULL ORDER BY nom")}), status_code=statut)
 
     @app.get("/", response_class=HTMLResponse)
     @app.get("/reindexations", response_class=HTMLResponse)
@@ -1704,15 +1808,17 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return page_creations(request, arret, 200, resultats, lot)
 
     @app.get("/reglages", response_class=HTMLResponse)
-    def reglages(request: Request):
+    def reglages(request: Request, message: str = ""):
         """Ce qui ne sert pas tous les jours : sociétés, import, indices, comptes."""
         societes = [dict(r) for r in cx.execute(
-            "SELECT d.code, d.nom, d.variable_jeton, d.sandbox_confirme, d.source_referentiel, (SELECT COUNT(*) FROM baux b WHERE b.dossier=d.code AND b.archive IS NULL) AS baux "
+            "SELECT d.code, d.nom, d.variable_jeton, d.sandbox_confirme, d.source_referentiel, d.archive, d.archive_motif, (SELECT COUNT(*) FROM baux b WHERE b.dossier=d.code AND b.archive IS NULL) AS baux "
             "FROM dossiers d ORDER BY d.nom")]
         for d in societes:
             d["lecture"] = bool(jetons.source(d["variable_jeton"]))
             d["ecriture"] = ecriture.ecriture_activee(d)
-        return gabarits.TemplateResponse(request, "reglages.html", contexte(request, page="reglages", societes=societes))
+        return gabarits.TemplateResponse(request, "reglages.html", contexte(
+            request, page="reglages", societes=[d for d in societes if not d["archive"]], message=message,
+            archivees=[d for d in societes if d["archive"]]))
 
     @app.get("/envois", response_class=HTMLResponse)
     def envois(request: Request, lot: str = ""):
