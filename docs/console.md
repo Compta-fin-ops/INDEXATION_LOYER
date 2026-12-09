@@ -340,8 +340,9 @@ Règle de construction : **ne rien faire qui puisse mettre des données en dange
 | Verrou | Effet |
 |---|---|
 | Aucun code de modification, d'arrêt ni de suppression | La console ne sait que créer un abonnement nouveau. Les données existantes de Pennylane ne sont jamais touchées. Un test vérifie qu'aucun verbe PUT, PATCH ou DELETE n'existe dans le code. |
-| Écriture désactivée par défaut | Il faut `CONSOLE_ECRITURE=oui` sur le poste, sinon la console reste en lecture seule. |
-| Jeton d'écriture distinct | Variable `<variable du dossier>_ECRITURE`. Le jeton de lecture ne sert jamais à écrire. |
+| Écriture désactivée par défaut, dossier par dossier | Sans jeton d'écriture, un dossier reste en lecture seule. Un administrateur dépose ce jeton depuis la page « Raccordement Pennylane » de la société, en cochant l'autorisation ; il va au coffre du système, jamais dans la base. |
+| Jeton d'écriture distinct et vérifié | Il doit différer du jeton de lecture, porter le droit d'écriture des abonnements ou des factures clients, et ouvrir la même société Pennylane (comparaison de l'identifiant de société renvoyé par la route d'identité). Sinon il est refusé et retiré du coffre. La même comparaison est refaite avant chaque création, au plus toutes les dix minutes. |
+| Base de test : Sandbox seulement | Depuis une base de test, une création n'est réelle que pour un dossier qu'un administrateur a déclaré environnement de test Pennylane, déclaration acceptée seulement si Pennylane le confirme (société immatriculée « sandbox-… » ou nommée « Sandbox… »), et revérifiée avant chaque création. Tout le reste est simulé. |
 | Factures toujours en brouillon | Le mode `awaiting_validation` est imposé dans le code, réglable nulle part. Un corps portant un autre mode est refusé. |
 | Relecture de Pennylane juste avant l'envoi | Les contrôles portent sur l'état du moment, pas sur celui de la veille. |
 | Contrôles bloquants | Client identifié, début dans le futur, abonnement borné à une période d'indexation du bail (un, deux ou trois ans), loyer de la période connu, aucun chevauchement, aucun envoi antérieur, montant cohérent à 15 % près avec l'abonnement précédent. |
@@ -358,7 +359,8 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
 
 ### Ce qui reste à constater sur un dossier d'essai
 
-- L'appel de création **n'a jamais été exécuté pour de vrai**. Le parcours est testé contre un faux Pennylane.
+- L'appel de création **n'a jamais été exécuté pour de vrai**. Le parcours est testé contre un faux Pennylane,
+  qui répond à la route d'identité au format constaté le 09/12/2026 sur un environnement de test.
 - Le schéma permet d'imposer des **factures** en brouillon. Il ne contient aucun champ demandant que
   l'**abonnement** lui-même naisse en brouillon. Son statut de création est lu dans la réponse et affiché
   dans le journal : c'est le premier point à regarder.
@@ -367,13 +369,13 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
 
 ### Mise en service prudente
 
-```bash
-python -m console demo && python -m console serve     # s'exercer sur le portefeuille fictif : bouton « Simuler la création »
-# puis, sur UN dossier d'essai seulement :
-export PENNYLANE_TOKEN_ESSAI=…                        # jeton de lecture
-export PENNYLANE_TOKEN_ESSAI_ECRITURE=…               # jeton limité à billing_subscriptions
-export CONSOLE_ECRITURE=oui
-```
+1. Dans la Sandbox Pennylane, créer un second jeton, droits « billing_subscriptions » et « customer_invoices » en
+   écriture, rien d'autre.
+2. Console de test, société de la Sandbox, page « Raccordement Pennylane » : déposer ce jeton d'écriture, puis
+   « Vérifier et déclarer » l'environnement de test.
+3. Actualiser, puis créer un abonnement sur un bail d'essai et contrôler dans Pennylane le statut de
+   l'abonnement créé, le montant retenu et les factures générées.
+4. Seulement ensuite, en production, déposer le jeton d'écriture d'un premier dossier réel.
 
 ## Comptes et connexion
 

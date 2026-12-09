@@ -10,7 +10,7 @@ import pytest
 from console import db, ecriture, rapprochement as rp
 from console.app import creer_app
 from indexation_loyer import insee
-from tests.outils import client_connecte
+from tests.outils import client_connecte, identite
 
 AUJ = date(2026, 11, 22)
 ILC = {"2022-T4": 126.05, "2023-T4": 132.63, "2024-T4": 135.30, "2025-T4": 137.29}
@@ -114,6 +114,8 @@ class _Pennylane:
             if self.perdre:
                 raise TimeoutError("réponse perdue")
             return _Reponse({"id": 555, "status": "draft", "draft": True}, 201)
+        if url.endswith("/me"):
+            return _Reponse(identite(req))
         if "/invoice_line" in url:                           # lignes et sections de l'abonnement : aucune
             return _Reponse({"items": [], "has_more": False, "next_cursor": None})
         if "/billing_subscriptions" in url:
@@ -148,12 +150,10 @@ def test_parcours_reel_contre_un_faux_pennylane(base, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", faux)
     monkeypatch.setattr(pennylane_api.time, "sleep", lambda s: None)
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-de-lecture-suffisamment-long")
-    monkeypatch.delenv("CONSOLE_ECRITURE", raising=False)
     c.post("/actions/synchroniser")
     # sans activation ni jeton d'écriture : aucun formulaire de confirmation, aucune écriture
     page = c.get("/baux/1/rappel").text
-    assert "Création impossible" in page and "CONSOLE_ECRITURE" in page and 'name="empreinte"' not in page and not faux.ecritures
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
+    assert "Création impossible" in page and "Aucun jeton d&#39;écriture" in page and 'name="empreinte"' not in page and not faux.ecritures
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-d-ecriture-suffisamment-long")
     # une facture porte déjà la référence dans Pennylane : refus
     faux.existe = True
@@ -183,7 +183,6 @@ def test_reponse_perdue_issue_incertaine_et_blocage(base, monkeypatch):
     monkeypatch.setattr(pennylane_api.time, "sleep", lambda s: None)
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-de-lecture-suffisamment-long")
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-d-ecriture-suffisamment-long")
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
     c.post("/actions/synchroniser")
     page = c.get("/baux/1/rappel").text
     empreinte = page.split('name="empreinte" value="')[1].split('"')[0]

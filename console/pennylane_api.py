@@ -122,6 +122,19 @@ def normaliser_facture(f: dict) -> dict:
     }
 
 
+def lire_identite(corps) -> dict:
+    """Ce qui compte dans la réponse de GET /me (schéma constaté le 09/12/2026 sur un environnement de test) :
+    {"user": {...}, "company": {"id", "name", "reg_no", ...}, "scopes": [...]}.
+
+    `sandbox` : la société porte la marque d'un environnement de test Pennylane, soit une immatriculation
+    « sandbox-<id> », soit un nom commençant par « Sandbox ». Seuls les champs de la société sont lus."""
+    societe = corps.get("company") if isinstance(corps, dict) and isinstance(corps.get("company"), dict) else {}
+    nom, immat = str(societe.get("name") or ""), str(societe.get("reg_no") or "")
+    droits = corps.get("scopes") if isinstance(corps, dict) and isinstance(corps.get("scopes"), list) else []
+    return {"societe_id": societe.get("id"), "societe": nom, "immatriculation": immat, "droits": [str(x) for x in droits],
+            "sandbox": immat.lower().startswith("sandbox-") or nom.lower().startswith("sandbox")}
+
+
 def marques_sandbox(corps, chemin: str = "") -> list[str]:
     """Chemins des valeurs de la réponse qui commencent par « sandbox » (nom du dossier, immatriculation…)."""
     trouvees: list[str] = []
@@ -235,11 +248,10 @@ class ClientReel:
     def tester_connexion(self, dossier: str) -> dict:
         """Deux lectures, aucune écriture : l'identité du jeton (GET /me), puis une page d'abonnements.
 
-        `sandbox` est vrai si l'identité renvoyée porte la marque d'un environnement de test Pennylane :
-        le centre d'aide indique qu'il est créé sous le nom « Sandbox - votre email ». Le schéma de /me
-        n'ayant pas été vérifié, la recherche porte sur toutes les valeurs de la réponse, affichée telle quelle."""
+        `identite` : la réponse brute ; `societe` : ce qu'en tire `lire_identite` (société, droits du jeton, marque
+        d'environnement de test). `sandbox` vient de la société seule, plus des autres champs de la réponse."""
         bilan: dict = {"variable": self.variables_jeton.get(dossier, ""), "jeton_present": False, "sandbox": False,
-                       "marques": [], "identite": None, "me": None, "abonnements": None}
+                       "marques": [], "identite": None, "societe": None, "me": None, "abonnements": None}
         try:
             self._jeton(dossier)
         except RuntimeError as exc:
@@ -250,8 +262,9 @@ class ClientReel:
         bilan["me"] = {"code": code, "message": message}
         if corps is not None:
             bilan["identite"] = corps
-            bilan["marques"] = marques_sandbox(corps)
-            bilan["sandbox"] = bool(bilan["marques"])
+            bilan["societe"] = lire_identite(corps)
+            bilan["marques"] = marques_sandbox(corps.get("company") if isinstance(corps, dict) else None, "company")
+            bilan["sandbox"] = bilan["societe"]["sandbox"]
         code, corps, message = self._lire(dossier, "/billing_subscriptions", {"limit": 1})
         bilan["abonnements"] = {"code": code, "message": message,
                                 "lisible": isinstance(corps, dict) and isinstance(corps.get("items"), list)}

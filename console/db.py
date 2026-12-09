@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS dossiers (
     adresse TEXT DEFAULT '',                 -- en-tête des courriers
     signataire TEXT DEFAULT '',
     qualite_signataire TEXT DEFAULT 'Gérant',
-    ville_signature TEXT DEFAULT ''
+    ville_signature TEXT DEFAULT '',
+    sandbox_confirme TEXT                    -- date à laquelle un administrateur a déclaré ce dossier « environnement de test Pennylane »
 );
 CREATE TABLE IF NOT EXISTS baux (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -199,7 +200,7 @@ CREATE INDEX IF NOT EXISTS ix_fac_client ON factures(dossier, customer_id);
 
 MIGRATIONS = {
     "dossiers": (("forme", "TEXT DEFAULT ''"), ("adresse", "TEXT DEFAULT ''"), ("signataire", "TEXT DEFAULT ''"),
-                 ("qualite_signataire", "TEXT DEFAULT 'Gérant'"), ("ville_signature", "TEXT DEFAULT ''")),
+                 ("qualite_signataire", "TEXT DEFAULT 'Gérant'"), ("ville_signature", "TEXT DEFAULT ''"), ("sandbox_confirme", "TEXT")),
     "baux": (("loyer_prochain_annuel", "REAL"), ("date_revision_suivante", "TEXT"), ("calcule", "INTEGER DEFAULT 0"),
              ("type_bail", "TEXT DEFAULT 'Commercial'"), ("adresse_locataire", "TEXT DEFAULT ''"),
              ("trimestre_base", "TEXT DEFAULT ''"), ("periodicite_revision_ans", "INTEGER DEFAULT 1"),

@@ -53,7 +53,6 @@ def test_base_de_test_ne_cree_rien_dans_pennylane(production, monkeypatch):
     """Même avec l'écriture activée et un jeton d'écriture présent, une base de test simule la création."""
     prod, c, test = production
     db.copier_vers_test(prod, test)
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-lecture")
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-ecriture")
 
@@ -212,7 +211,7 @@ def test_jeton_depose_dans_le_coffre_depuis_la_console(production, monkeypatch, 
     assert gestionnaire.get("/dossiers/HALLES/pennylane").status_code == 200
     assert gestionnaire.post("/dossiers/HALLES/connexion-pennylane").status_code == 200      # tester reste permis à la gestion
     # retrait
-    assert "Jeton retiré" in c.post("/dossiers/HALLES/jeton", data={"action": "retirer"}).text and not coffre.contenu
+    assert "Jeton de lecture retiré" in c.post("/dossiers/HALLES/jeton", data={"action": "retirer"}).text and not coffre.contenu
     assert "Aucun jeton à retirer" in c.post("/dossiers/HALLES/jeton", data={"action": "retirer"}).text
     # un dossier sans nom technique en reçoit un tout seul au dépôt
     c.post("/dossiers", data={"code": "SANDBOX", "nom": "Bac à sable Pennylane"})
@@ -312,3 +311,65 @@ def test_resultat_de_la_lecture_de_pennylane_visible(production, monkeypatch):
     # un jeton retiré depuis : l'ancien échec ou succès ne s'affiche plus comme un état courant
     monkeypatch.delenv("PENNYLANE_TOKEN_HALLES")
     assert "Dernière lecture de Pennylane" not in c.get("/dossiers/HALLES").text
+
+
+def test_jeton_d_ecriture_verifie_et_ecriture_en_sandbox_depuis_la_base_de_test(production, monkeypatch, coffre):
+    """Le jeton d'écriture se dépose depuis la console ; il doit ouvrir la même société que celui de lecture. Depuis
+    une base de test, la création n'est réelle que pour un dossier que Pennylane confirme comme environnement de test."""
+    import json as _json
+    from console import pennylane_api
+    from tests.outils import identite
+    prod, c, test = production
+    monkeypatch.delenv("PENNYLANE_TOKEN_HALLES", raising=False)
+    monkeypatch.delenv("PENNYLANE_TOKEN_HALLES_ECRITURE", raising=False)
+    LECTURE, ECRITURE, AUTRE = "pl_lecture_0123456789abcdefghijkl", "pl_ecriture_0123456789abcdefghij", "pl_autre_ecriture_0123456789abcdef"
+    etat = {"sandbox": True, "posts": []}
+
+    def faux(req, timeout=30):
+        jeton = (req.get_header("Authorization") or "").removeprefix("Bearer ")
+        if req.get_method() == "POST":
+            etat["posts"].append((req.full_url, jeton, _json.loads(req.data)))
+            cree = _Reponse({"id": 777, "status": "not_started", "customer_invoice_data": {"currency_amount_before_tax": "1000.00"}})
+            cree.status = 201
+            return cree
+        if req.full_url.endswith("/me"):
+            return _Reponse(identite(req, societe_id=999 if jeton == AUTRE else 179821, sandbox=etat["sandbox"]))
+        return _Reponse({"items": [], "has_more": False, "next_cursor": None})
+
+    monkeypatch.setattr(pennylane_api.urllib.request, "urlopen", faux)
+    monkeypatch.setattr(pennylane_api.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ecriture.urllib.request, "urlopen", faux)
+    # sans jeton de lecture, le jeton d'écriture est refusé ; sans autorisation cochée aussi
+    assert "Déposer d&#39;abord le jeton de lecture" in c.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": ECRITURE, "autorise": "oui"}).text
+    c.post("/dossiers/HALLES/jeton", data={"jeton": LECTURE})
+    assert "Cocher l&#39;autorisation" in c.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": ECRITURE}).text
+    assert "celui de lecture" in c.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": LECTURE, "autorise": "oui"}).text
+    # un jeton d'écriture d'une autre société est refusé et retiré du coffre
+    r = c.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": AUTRE, "autorise": "oui"})
+    assert r.status_code == 400 and "refusé et retiré du coffre" in r.text and ("console-loyers", "PENNYLANE_TOKEN_HALLES_ECRITURE") not in coffre.contenu
+    r = c.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": ECRITURE, "autorise": "oui"})
+    assert "même société que le jeton de lecture" in r.text and coffre.contenu[("console-loyers", "PENNYLANE_TOKEN_HALLES_ECRITURE")] == ECRITURE
+    assert ECRITURE not in r.text and "billing_subscriptions:all" in r.text
+    # une gestionnaire ne dépose pas de jeton
+    gestion = client_connecte(creer_app(prod, AUJ), prod, "gestion")
+    assert gestion.post("/dossiers/HALLES/jeton", data={"type": "ecriture", "jeton": ECRITURE, "autorise": "oui"}).status_code == 403
+    # base de test : simulée tant que le dossier n'est pas déclaré environnement de test
+    db.copier_vers_test(prod, test)
+    t = client_connecte(creer_app(test, AUJ), test)
+    assert "Simuler la création" in t.get("/baux/1/abonnement").text
+    etat["sandbox"] = False
+    assert "ne confirme pas un environnement de test" in t.post("/dossiers/HALLES/sandbox").text
+    etat["sandbox"] = True
+    assert "Dossier déclaré environnement de test Pennylane" in t.post("/dossiers/HALLES/sandbox").text
+    t.post("/actions/synchroniser")
+    page = t.get("/baux/1/abonnement").text
+    assert "Créer l’abonnement dans Pennylane" in page and "Jeton d&#39;écriture déposé pour ce dossier" in page
+    empreinte = page.split('name="empreinte" value="')[1].split('"')[0]
+    r = t.post("/baux/1/abonnement", data={"empreinte": empreinte, "confirmation": "B01"}, follow_redirects=False)
+    assert r.status_code == 303 and len(etat["posts"]) == 1 and etat["posts"][0][1] == ECRITURE
+    e = db.connecter(test).execute("SELECT mode, etat FROM envois").fetchone()
+    assert (e["mode"], e["etat"]) == ("pennylane", "créé")
+    # la production n'a rien vu de cet envoi, et la déclaration se retire
+    assert db.connecter(prod).execute("SELECT COUNT(*) FROM envois").fetchone()[0] == 0
+    assert "Déclaration retirée" in t.post("/dossiers/HALLES/sandbox", data={"action": "retirer"}).text
+    assert "Mode simulation" in t.get("/baux/1/abonnement").text                 # de nouveau simulé depuis la base de test

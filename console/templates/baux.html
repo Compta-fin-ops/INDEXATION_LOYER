@@ -37,7 +37,7 @@
   <summary>
     <span class="nom"><span class="fort">{{ a.dossier.nom }}</span> <span class="discret petit">{{ a.dossier.code }} · {{ a.nb_baux }} bail/baux</span></span>
     <span class="etats">{% if x.orphelins %}<span class="pastille a_traiter">{{ x.orphelins | length }} abonnement(s) sans bail</span> {% endif %}{% for f, libelle in FILTRES.items() if x.compte[f] %}<span class="pastille {{ {'corriger': 'bloquant', 'regulariser': 'a_traiter', 'preparer': 'a_traiter', 'attente': 'neutre'}[f] }}">{{ x.compte[f] }} {{ libelle | lower }}</span> {% endfor %}</span>
-    <span class="liens petit"><a href="/dossiers/{{ a.dossier.code }}">Fiche</a> · <a href="/dossiers/{{ a.dossier.code }}/modifier">Modifier la société</a> · <a href="/dossiers/{{ a.dossier.code }}/baux/nouveau">Nouveau bail</a> · <a href="/dossiers/{{ a.dossier.code }}/situation-loyers.pdf">Situation PDF</a></span>
+    <span class="liens petit"><a href="/dossiers/{{ a.dossier.code }}">Fiche</a> · <a href="/dossiers/{{ a.dossier.code }}/modifier">Modifier la société</a> · <a href="/dossiers/{{ a.dossier.code }}/pennylane">Pennylane</a> · <a href="/dossiers/{{ a.dossier.code }}/baux/nouveau">Nouveau bail</a> · <a href="/dossiers/{{ a.dossier.code }}/situation-loyers.pdf">Situation PDF</a></span>
   </summary>
   {% if x.orphelins %}
   <div class="orphelins">

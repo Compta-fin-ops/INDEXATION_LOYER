@@ -150,3 +150,5 @@ form.recherche select, form.recherche input[type=date] { padding: 6px 8px; borde
 form.recherche .perso[hidden] { display: none; }
 details.societe > .orphelins { padding: 0 18px 6px; }
 details.societe > .orphelins p { margin: 0 0 8px; }
+.formulaire label.case, label.case { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; font-weight: 400; color: inherit; }
+.formulaire label.case input, label.case input { width: auto; flex: none; margin-top: 3px; }

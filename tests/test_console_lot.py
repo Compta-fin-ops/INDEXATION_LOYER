@@ -10,7 +10,7 @@ import pytest
 from console import db, ecriture, pennylane_api, rapprochement as rp
 from console.app import creer_app
 from indexation_loyer import insee
-from tests.outils import client_connecte
+from tests.outils import client_connecte, identite
 
 AUJ = date(2026, 11, 22)
 ILC = {"2022-T4": 126.05, "2023-T4": 132.63, "2024-T4": 135.30, "2025-T4": 137.29}
@@ -252,6 +252,8 @@ class _Pennylane:
             return _Reponse({"id": 8000 + len(self.ecritures), "status": "not_started",
                              "customer_invoice_data": {"currency_amount_before_tax": montant}}, 201)
         self.lectures.append(url)
+        if url.endswith("/me"):
+            return _Reponse(identite(req))
         if "/invoice_line_sections" in url:
             return page([])
         if "/billing_subscriptions/700/invoice_lines" in url:
@@ -281,7 +283,6 @@ def _reel(base, monkeypatch):
     monkeypatch.setattr(pennylane_api.time, "sleep", lambda s: None)
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-de-lecture-suffisamment-long")
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-d-ecriture-suffisamment-long")
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
     c.post("/actions/synchroniser")
     return c, cx, faux
 

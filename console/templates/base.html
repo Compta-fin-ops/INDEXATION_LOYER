@@ -27,7 +27,7 @@
 <main>
 {% if simule and utilisateur %}<div class="bandeau">Données simulées : portefeuille fictif de démonstration, aucun appel à Pennylane.</div>{% endif %}
 {% block contenu %}{% endblock %}
-<footer>Console des loyers v{{ version }} · {% if environnement == 'production' %}base de production · {% endif %}{% if environnement == 'test' %}base de test : aucune écriture vers Pennylane, les créations d'abonnement sont simulées{% elif simule %}mode simulation, aucun appel à Pennylane{% elif ecriture_activee %}écriture activée sur ce poste : création d'abonnements et de factures en brouillon uniquement{% else %}lecture seule de Pennylane{% endif %} · la console ne modifie ni ne supprime jamais rien.</footer>
+<footer>Console des loyers v{{ version }} · {% if environnement == 'test' %}base de test : créations simulées, sauf pour un dossier déclaré environnement de test Pennylane{% elif simule %}mode simulation, aucun appel à Pennylane{% else %}base de production · lecture de Pennylane ; création d'abonnements et de factures en brouillon pour les dossiers dotés d'un jeton d'écriture{% endif %} · la console ne modifie ni ne supprime jamais rien.</footer>
 </main>
 </body>
 </html>

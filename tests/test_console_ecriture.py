@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from console import db, depot, ecriture, rapprochement as rp, simulation
 from console.app import creer_app
-from tests.outils import client_connecte
+from tests.outils import client_connecte, identite
 from tests.test_console import AUJ, _abo, _bail, _facture
 
 
@@ -73,21 +73,19 @@ def test_refus_si_deja_envoye_ou_issue_incertaine():
 
 
 def test_mode_reel_verrouille_par_defaut(monkeypatch):
-    monkeypatch.delenv("CONSOLE_ECRITURE", raising=False)
     controles, prop = _controles(_bail(), [_abo()], simulation_=False)
-    assert {"Écriture activée sur ce poste", "Jeton d'écriture distinct du jeton de lecture",
-            "État Pennylane relu depuis moins de 24 heures"} <= _echecs(controles)
+    assert {"Jeton d'écriture déposé pour ce dossier", "État Pennylane relu depuis moins de 24 heures"} <= _echecs(controles)
 
     def interdit(*a, **k):
         raise AssertionError("aucun appel réseau ne doit partir")
     monkeypatch.setattr(ecriture.urllib.request, "urlopen", interdit)
-    with pytest.raises(PermissionError, match="CONSOLE_ECRITURE"):
+    with pytest.raises(PermissionError, match="aucun jeton d'écriture"):     # le jeton de lecture ne sert jamais à écrire
+        monkeypatch.setenv("PENNYLANE_TOKEN_D", "jeton-de-lecture")
         ecriture.creer_dans_pennylane({"variable_jeton": "PENNYLANE_TOKEN_D"}, prop["corps"])
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
     with pytest.raises(PermissionError, match="brouillon"):          # un corps au mode « finalisé » est refusé
         ecriture.creer_dans_pennylane({"variable_jeton": "V"}, {**prop["corps"], "mode": {"type": "finalized"}})
-    with pytest.raises(PermissionError, match="Jeton d'écriture"):   # le jeton de lecture ne sert jamais à écrire
-        monkeypatch.setenv("PENNYLANE_TOKEN_D", "jeton-de-lecture")
+    monkeypatch.setenv("PENNYLANE_TOKEN_D_ECRITURE", "jeton-de-lecture")
+    with pytest.raises(PermissionError, match="identique au jeton de lecture"):
         ecriture.creer_dans_pennylane({"variable_jeton": "PENNYLANE_TOKEN_D"}, prop["corps"])
     assert ecriture.imposer_brouillon({"mode": {"type": "email"}})["mode"] == {"type": "awaiting_validation"}
 
@@ -148,6 +146,8 @@ class _FauxPennylane:
 
     def __call__(self, req, timeout=60):
         self.requetes.append(req)
+        if req.get_method() == "GET" and req.full_url.endswith("/me"):
+            return _Reponse(200, identite(req))
         if req.get_method() == "GET":
             return _Reponse(200, {"items": [], "has_more": False})
         return self.a_la_creation(req)
@@ -177,11 +177,10 @@ def console_reelle(tmp_path, monkeypatch):
 
 def test_mode_reel_sans_activation_aucune_ecriture(console_reelle, monkeypatch):
     cx, c, entetes = console_reelle
-    monkeypatch.delenv("CONSOLE_ECRITURE", raising=False)
     faux = _FauxPennylane(lambda req: (_ for _ in ()).throw(AssertionError("création interdite")))
     monkeypatch.setattr("urllib.request.urlopen", faux)
     page = c.get("/baux/1/abonnement").text
-    assert "Création impossible" in page and "CONSOLE_ECRITURE" in page and 'name="empreinte"' not in page
+    assert "Création impossible" in page and "Aucun jeton d&#39;écriture" in page and 'name="empreinte"' not in page
     r = c.post("/baux/1/abonnement", content="empreinte=x&confirmation=B01", headers=entetes)
     assert r.status_code == 409 and all(q.get_method() == "GET" for q in faux.requetes)
     assert cx.execute("SELECT COUNT(*) AS n FROM envois").fetchone()["n"] == 0
@@ -189,7 +188,6 @@ def test_mode_reel_sans_activation_aucune_ecriture(console_reelle, monkeypatch):
 
 def test_mode_reel_active_creation_puis_reponse_perdue(console_reelle, monkeypatch):
     cx, c, entetes = console_reelle
-    monkeypatch.setenv("CONSOLE_ECRITURE", "oui")
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES_ECRITURE", "jeton-ecriture")
     faux = _FauxPennylane(lambda req: _Reponse(201, {"id": 4242, "status": "not_started"}))
     monkeypatch.setattr("urllib.request.urlopen", faux)

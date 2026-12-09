@@ -81,7 +81,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
-        if chemin.startswith("/utilisateurs") or (chemin.endswith("/jeton") and methode == "POST"):
+        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox")) and methode == "POST"):
             return "administrateur"                      # comptes, et dépôt ou retrait d'un jeton Pennylane
         if methode in ("GET", "HEAD", "OPTIONS") or chemin in ("/compte", "/deconnexion"):
             return "lecture"
@@ -143,8 +143,41 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return r is not None and r["source_referentiel"] == FICTIF
 
     def sans_appel(code: str) -> bool:
-        """Création d'abonnement simulée, sans aucun appel : dossier fictif, ou base de test quelle que soit la société."""
-        return ENV == "test" or est_fictif(code)
+        """Création simulée, sans aucun appel : dossier fictif ; ou base de test, sauf pour un dossier déclaré
+        environnement de test Pennylane (Sandbox) par un administrateur."""
+        if est_fictif(code):
+            return True
+        if ENV == "test":
+            r = cx.execute("SELECT sandbox_confirme FROM dossiers WHERE code=?", (code,)).fetchone()
+            return not (r and r["sandbox_confirme"])
+        return False
+
+    verifications: dict = {}
+
+    def verifier_ecriture(code: str, d: dict) -> str | None:
+        """Avant toute écriture réelle : le jeton d'écriture ouvre la même société Pennylane que le jeton de lecture,
+        et, depuis une base de test, cette société est un environnement de test. Deux lectures de GET /me, mises en
+        cache dix minutes par dossier. Retourne le motif du refus, ou None."""
+        from .pennylane_api import ClientReel
+        cle = (code, d.get("variable_jeton"))
+        deja = verifications.get(cle)
+        if deja and datetime.now() - deja < timedelta(minutes=10):
+            return None
+        lecture = ClientReel({code: d["variable_jeton"]}).tester_connexion(code)
+        ecrit = ClientReel({code: ecriture.variable_jeton_ecriture(d["variable_jeton"])}).tester_connexion(code)
+        sl, se = lecture.get("societe") or {}, ecrit.get("societe") or {}
+        if not ecrit.get("jeton_present"):
+            return "aucun jeton d'écriture pour ce dossier"
+        if not se.get("societe_id") or not sl.get("societe_id"):
+            return "Pennylane n'a pas confirmé l'identité des jetons (route /me) : réessayer, ou tester la connexion"
+        if se["societe_id"] != sl["societe_id"]:
+            return (f"le jeton d'écriture ouvre la société n° {se['societe_id']}, le jeton de lecture la société n° {sl['societe_id']} : "
+                    "ils doivent viser le même dossier Pennylane")
+        if ENV == "test" and not se.get("sandbox"):
+            return "depuis une base de test, la console n'écrit que dans un environnement de test Pennylane, et cette société n'en est pas un"
+        verifications[cle] = datetime.now()
+        return None
+
 
     async def formulaire(request: Request) -> dict[str, str]:
         return {k: v for k, v in (await request.form()).items() if isinstance(v, str)}
@@ -154,7 +187,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         simule = est_simule()
         return {"request": request, "version": __version__, "aujourdhui": jour(), "TYPES": TYPES,
                 "utilisateur": getattr(request.state, "utilisateur", None), "ROLES": comptes.LIBELLES_ROLE,
-                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "ecriture_activee": ecriture.ecriture_activee(),
+                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES,
                 "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule,
                 "CONDITIONS": rp.LIBELLE_CONDITIONS, "PAIEMENTS": rp.LIBELLE_PAIEMENT,
                 "environnement": ENV, "collectes": collectes(), **kw}
@@ -559,7 +592,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return RedirectResponse(f"/dossiers/{code}", status_code=303)
 
     def page_pennylane(request: Request, d: dict, bilan: dict | None = None, erreur: str = "", message: str = "", statut: int = 200,
-                       clients: list[dict] | None = None, tronquee: bool = False):
+                       clients: list[dict] | None = None, tronquee: bool = False, bilan_ecriture: dict | None = None):
         rattaches: dict = {}
         for r in cx.execute("SELECT id, code, locataire, customer_id FROM baux WHERE dossier=? AND customer_id IS NOT NULL", (d["code"],)):
             rattaches.setdefault(r["customer_id"], []).append(dict(r))
@@ -567,6 +600,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             request, page="bord", d=d, b=bilan, erreur=erreur, message=message, clients=clients, tronquee=tronquee,
             rattaches=rattaches,
             source=jetons.source(d["variable_jeton"]), coffre=jetons.disponible(), nom_coffre=jetons.nom_du_coffre(),
+            source_ecriture=jetons.source(ecriture.variable_jeton_ecriture(d["variable_jeton"])) if d["variable_jeton"] else "",
+            bilan_ecriture=bilan_ecriture, sans_appel=sans_appel(d["code"]),
             brut=json.dumps(bilan["identite"], ensure_ascii=False, indent=2) if bilan and bilan["identite"] is not None else None),
             status_code=statut)
 
@@ -609,26 +644,82 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.post("/dossiers/{code}/jeton", response_class=HTMLResponse)
     async def dossier_jeton(request: Request, code: str):
-        """Dépose le jeton de lecture dans le coffre du système, ou l'en retire. Il n'entre pas dans la base."""
+        """Dépose un jeton (lecture, ou écriture) dans le coffre du système, ou l'en retire. Il n'entre pas dans la base."""
+        from .pennylane_api import ClientReel
         d = dossier_reel_ou_409(code)
         champs = await formulaire(request)
+        ecrire = champs.get("type") == "ecriture"
         variable = d["variable_jeton"] or f"PENNYLANE_TOKEN_{code}"
+        cible = ecriture.variable_jeton_ecriture(variable) if ecrire else variable
+        nature = "jeton d'écriture" if ecrire else "jeton de lecture"
         if champs.get("action") == "retirer":
-            retire = jetons.retirer(variable)
+            retire = jetons.retirer(cible)
             if retire:
-                referentiel.tracer(cx, "Jeton Pennylane retiré", f"jeton de lecture · {variable}", code)
+                verifications.clear()
+                referentiel.tracer(cx, "Jeton Pennylane retiré", f"{nature} · {cible}", code)
                 cx.commit()
-            return page_pennylane(request, d, message="Jeton retiré du coffre." if retire else "Aucun jeton à retirer dans le coffre.")
+            return page_pennylane(request, d, message=f"{nature.capitalize()} retiré du coffre." if retire else "Aucun jeton à retirer dans le coffre.")
+        jeton = (champs.get("jeton") or "").strip()
+        if ecrire:
+            if not jetons.source(variable):
+                return page_pennylane(request, d, erreur="Déposer d'abord le jeton de lecture : le jeton d'écriture lui est comparé.", statut=400)
+            if champs.get("autorise") != "oui":
+                return page_pennylane(request, d, erreur="Cocher l'autorisation donnée à la console pour ce dossier.", statut=400)
+            if jeton and jeton == jetons.lire(variable):
+                return page_pennylane(request, d, erreur="Ce jeton est celui de lecture : le jeton d'écriture doit en être distinct.", statut=400)
         try:
-            jetons.enregistrer(variable, (champs.get("jeton") or "").strip())
+            jetons.enregistrer(cible, jeton)
         except (ValueError, jetons.CoffreIndisponible) as exc:
             return page_pennylane(request, d, erreur=str(exc), statut=400)
         if not d["variable_jeton"]:
             cx.execute("UPDATE dossiers SET variable_jeton=? WHERE code=?", (variable, code))
             d = {**d, "variable_jeton": variable}
-        referentiel.tracer(cx, "Jeton Pennylane enregistré", f"jeton de lecture · {variable} · {jetons.nom_du_coffre()}", code)
+        verifications.clear()
+        if ecrire:                                       # le jeton d'écriture doit ouvrir la même société que celui de lecture
+            lecture = tester(code, d)
+            ecrit = ClientReel({code: cible}).tester_connexion(code)
+            sl, se = lecture.get("societe") or {}, ecrit.get("societe") or {}
+            droits = set(se.get("droits") or [])
+            motif = ("Pennylane n'a pas reconnu ce jeton (route /me)" if (ecrit.get("me") or {}).get("code") != 200 else
+                     "identité du jeton de lecture illisible : tester la connexion" if not sl.get("societe_id") else
+                     f"ce jeton ouvre la société « {se.get('societe')} », le jeton de lecture « {sl.get('societe')} »"
+                     if se.get("societe_id") != sl.get("societe_id") else
+                     "ce jeton ne porte ni le droit d'écriture des abonnements ni celui des factures clients"
+                     if not droits & {"billing_subscriptions:all", "customer_invoices:all"} else None)
+            if motif:
+                jetons.retirer(cible)
+                referentiel.tracer(cx, "Jeton d'écriture refusé", motif, code)
+                cx.commit()
+                return page_pennylane(request, d, lecture, erreur=f"Jeton d'écriture refusé et retiré du coffre : {motif}.", statut=400,
+                                      bilan_ecriture=ecrit)
+            referentiel.tracer(cx, "Jeton Pennylane enregistré", f"{nature} · {cible} · société n° {se['societe_id']} · droits : "
+                               + ", ".join(sorted(droits)), code)
+            cx.commit()
+            return page_pennylane(request, d, lecture, bilan_ecriture=ecrit,
+                                  message="Jeton d'écriture enregistré : il ouvre la même société que le jeton de lecture.")
+        referentiel.tracer(cx, "Jeton Pennylane enregistré", f"{nature} · {variable} · {jetons.nom_du_coffre()}", code)
         cx.commit()
         return page_pennylane(request, d, tester(code, d), message="Jeton enregistré. Résultat du test de connexion ci-dessous.")
+
+    @app.post("/dossiers/{code}/sandbox", response_class=HTMLResponse)
+    async def dossier_sandbox(request: Request, code: str):
+        """Déclare (ou retire) le dossier comme environnement de test Pennylane. La déclaration exige que Pennylane le
+        confirme à l'instant : société immatriculée « sandbox-… » ou nommée « Sandbox… »."""
+        d = dossier_reel_ou_409(code)
+        champs = await formulaire(request)
+        if champs.get("action") == "retirer":
+            cx.execute("UPDATE dossiers SET sandbox_confirme=NULL WHERE code=?", (code,))
+            referentiel.tracer(cx, "Environnement de test Pennylane retiré", "", code)
+            cx.commit()
+            return page_pennylane(request, dossier_ou_404(code), message="Déclaration retirée : depuis une base de test, les créations de ce dossier sont de nouveau simulées.")
+        bilan = tester(code, d)
+        if not bilan.get("sandbox"):
+            return page_pennylane(request, d, bilan, erreur="Pennylane ne confirme pas un environnement de test pour ce jeton : déclaration refusée.", statut=400)
+        cx.execute("UPDATE dossiers SET sandbox_confirme=? WHERE code=?", (datetime.now().isoformat(timespec="seconds"), code))
+        societe = bilan["societe"]
+        referentiel.tracer(cx, "Environnement de test Pennylane déclaré", f"société n° {societe['societe_id']} · {societe['immatriculation']}", code)
+        cx.commit()
+        return page_pennylane(request, dossier_ou_404(code), bilan, message="Dossier déclaré environnement de test Pennylane.")
 
     # ---------------------------------------------------------------------- baux
     def ligne_bail(bail_id: int) -> dict:
@@ -1086,6 +1177,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             echec = next(c for c in controles if c.bloquant and not c.ok)
             return refus(f"Envoi refusé, contrôle en échec : {echec.libelle}.", 409)
         corps = prop["corps"]
+        if not simule:
+            motif = verifier_ecriture(code_dossier, a["dossier"])
+            if motif:
+                return refus(f"Envoi refusé : {motif}.", 409)
         envoi_id = ecriture.ouvrir_envoi(cx, sit.bail, prop, corps, "simulation" if simule else "pennylane", nature=nature, lot=lot)
         if simule and nature == "facture":
             ttc = round(prop["montant_ht"] * (1 + (sit.bail.get("tva_pct") or 0) / 100), 2)

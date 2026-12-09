@@ -6,8 +6,11 @@ Règle de construction : ne rien faire qui puisse mettre des données en danger.
   - Tout ce qu'elle crée reste à valider dans Pennylane : les factures d'un abonnement naissent en
     brouillon (mode « awaiting_validation » imposé ici, réglable nulle part), une facture de rappel
     est créée avec `draft: true` imposé de même.
-  - L'écriture est désactivée par défaut. Elle exige CONSOLE_ECRITURE=oui ET un jeton d'écriture
-    distinct du jeton de lecture (nom du jeton de lecture suivi de _ECRITURE).
+  - L'écriture est désactivée par défaut, dossier par dossier. Elle n'existe que pour un dossier doté d'un jeton
+    d'écriture, distinct du jeton de lecture, déposé par un administrateur depuis la page « Raccordement
+    Pennylane » (rangé dans le coffre du système sous le nom du jeton de lecture suivi de _ECRITURE).
+  - Une base de test n'écrit que dans un environnement de test Pennylane (Sandbox) : le dossier doit y avoir été
+    reconnu comme tel par la console, puis déclaré par un administrateur. Toute autre création y est simulée.
   - Un envoi n'a lieu que si TOUS les contrôles bloquants passent, sur des données relues à l'instant.
   - Chaque tentative est journalisée avant l'appel, avec le corps exact et son empreinte.
   - Une création à la fois, ou plusieurs confirmées ensemble (page « Créations en lot ») : dans les deux cas
@@ -25,7 +28,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sqlite3
 import urllib.error
 import urllib.request
@@ -50,8 +52,18 @@ class Controle:
     bloquant: bool = True
 
 
-def ecriture_activee() -> bool:
-    return os.environ.get("CONSOLE_ECRITURE", "").strip().lower() == "oui"
+def ecriture_activee(dossier: dict | None = None) -> bool:
+    """Vrai si ce dossier a un jeton d'écriture sur ce poste. Sans dossier : faux, l'écriture n'est jamais globale."""
+    return bool(dossier) and bool(jetons.lire(variable_jeton_ecriture(dossier.get("variable_jeton", ""))))
+
+
+def controle_jeton(dossier: dict) -> Controle:
+    variable = variable_jeton_ecriture(dossier.get("variable_jeton", ""))
+    present = ecriture_activee(dossier)
+    return Controle("Jeton d'écriture déposé pour ce dossier", present,
+                    "Déposé par un administrateur, distinct du jeton de lecture." if present else
+                    "Aucun jeton d'écriture : la console reste en lecture seule pour ce dossier. Un administrateur le dépose depuis "
+                    "la page « Raccordement Pennylane » de la société." if variable else "Dossier sans nom de jeton.")
 
 
 def variable_jeton_ecriture(variable_lecture: str) -> str:
@@ -87,11 +99,7 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
     if simulation:
         c.append(Controle("Mode simulation", True, "Aucun appel à Pennylane : l'envoi est joué dans la base locale."))
     else:
-        variable = variable_jeton_ecriture(dossier.get("variable_jeton", ""))
-        c.append(Controle("Écriture activée sur ce poste", ecriture_activee(),
-                          "Variable CONSOLE_ECRITURE=oui" + ("" if ecriture_activee() else " absente : la console reste en lecture seule.")))
-        c.append(Controle("Jeton d'écriture distinct du jeton de lecture", bool(jetons.lire(variable)),
-                          f"Jeton {variable or '(dossier sans nom de jeton)'}"))
+        c.append(controle_jeton(dossier))
         synchro = dossier.get("derniere_synchro")
         frais = bool(synchro) and maintenant - datetime.fromisoformat(synchro) <= FRAICHEUR_MAX
         c.append(Controle("État Pennylane relu depuis moins de 24 heures", frais,
@@ -286,11 +294,11 @@ def _poster(dossier: dict, chemin: str, corps: dict, timeout: int = 60) -> tuple
 
     état : « créé » (201), « refusé » (réponse d'erreur de Pennylane : rien n'a été créé),
     « incertain » (pas de réponse : l'objet a pu être créé, à vérifier avant tout nouvel essai)."""
-    if not ecriture_activee():
-        raise PermissionError("Écriture désactivée : CONSOLE_ECRITURE=oui est requis")
     jeton = jetons.lire(variable_jeton_ecriture(dossier.get("variable_jeton", "")))
     if not jeton:
-        raise PermissionError("Jeton d'écriture absent pour ce dossier")
+        raise PermissionError("Écriture refusée : aucun jeton d'écriture pour ce dossier")
+    if jeton == jetons.lire(dossier.get("variable_jeton", "")):
+        raise PermissionError("Écriture refusée : le jeton d'écriture est identique au jeton de lecture")
     req = urllib.request.Request(f"{BASE_V2}{chemin}", data=json.dumps(corps).encode("utf-8"),
                                  method="POST", headers={"Authorization": f"Bearer {jeton}",
                                                          "Content-Type": "application/json", "Accept": "application/json"})
@@ -336,11 +344,7 @@ def controler_rappel(sit: SituationBail, proposition: dict | None, dossier: dict
     if simulation:
         c.append(Controle("Mode simulation", True, "Aucun appel à Pennylane : l'envoi est joué dans la base locale."))
     else:
-        variable = variable_jeton_ecriture(dossier.get("variable_jeton", ""))
-        c.append(Controle("Écriture activée sur ce poste", ecriture_activee(),
-                          "Variable CONSOLE_ECRITURE=oui" + ("" if ecriture_activee() else " absente : la console reste en lecture seule.")))
-        c.append(Controle("Jeton d'écriture distinct du jeton de lecture", bool(jetons.lire(variable)),
-                          f"Jeton {variable or '(dossier sans nom de jeton)'}"))
+        c.append(controle_jeton(dossier))
         synchro = dossier.get("derniere_synchro")
         frais = bool(synchro) and maintenant - datetime.fromisoformat(synchro) <= FRAICHEUR_MAX
         c.append(Controle("État Pennylane relu depuis moins de 24 heures", frais, f"Dernière collecte : {synchro or 'jamais'}"))
