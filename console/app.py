@@ -1575,10 +1575,30 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             collecter(sit.bail["dossier"])
         return {"envoi": envoi_id, "etat": etat, "erreur": "", "statut": http or 0}
 
+    def envois_bloquants(sit, prop: dict | None, simule: bool) -> list[dict]:
+        """Envois du journal qui interdisent cette création, avec ce que la dernière lecture de Pennylane dit de ce
+        qu'ils avaient créé : de quoi lever le blocage ici même, sans chercher l'envoi dans le journal."""
+        if not prop:
+            return []
+        cle = ecriture.cle_idempotence(sit.bail["dossier"], sit.bail["code"], prop["debut"])
+        sortie = []
+        for e in ecriture.journal(cx, sit.bail["dossier"]):
+            if (e["cle"] != cle or e.get("bail_id") not in (None, sit.bail["id"]) or e.get("acquitte")
+                    or e["etat"] not in ("créé", "en cours", "incertain") or (e.get("mode") == "simulation" and not simule)):
+                continue
+            objet = None
+            if e["etat"] == "créé" and e.get("mode") != "simulation":
+                table, ident = ("factures", e.get("facture_id")) if e.get("nature") == "facture" else ("abonnements", e.get("subscription_id"))
+                objet = cx.execute(f"SELECT statut FROM {table} WHERE dossier=? AND id=?", (e["dossier"], ident)).fetchone()
+            sortie.append({**e, "disparu": objet_disparu(e) if e["etat"] == "créé" else None,
+                           "statut_lu": objet["statut"] if objet else None})
+        return sortie
+
     def page_creation(request: Request, bail_id: int, erreur: str = "", statut: int = 200):
         a, sit, prop, controles = preparer(bail_id)
         return gabarits.TemplateResponse(request, "creation.html", contexte(
             request, page="baux", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur,
+            bloquants=envois_bloquants(sit, prop, sans_appel(a["dossier"]["code"])),
             possible=ecriture.envoi_possible(controles), empreinte=ecriture.empreinte(prop["corps"]),
             sans_appel=sans_appel(a["dossier"]["code"]),
             corps=json.dumps(prop["corps"], ensure_ascii=False, indent=2)), status_code=statut)
@@ -1600,6 +1620,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         a, sit, prop, controles, simule = preparer_rappel(bail_id)
         return gabarits.TemplateResponse(request, "rappel.html", contexte(
             request, page="baux", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur, sans_appel=simule,
+            bloquants=envois_bloquants(sit, prop, simule),
             possible=prop is not None and ecriture.envoi_possible(controles),
             empreinte=ecriture.empreinte(prop["corps"]) if prop else "",
             corps=json.dumps(prop["corps"], ensure_ascii=False, indent=2) if prop else ""), status_code=statut)
@@ -1884,6 +1905,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                        (f"{datetime.now().isoformat(timespec='seconds')} · {request.state.utilisateur['identifiant']}", envoi_id))
             referentiel.tracer(cx, "Envoi incertain acquitté", f"envoi n° {envoi_id} · clé {e['cle']}", e["dossier"], e["bail_id"])
             cx.commit()
+        retour = champs.get("retour", "")                 # levée depuis la page de création : on y revient
+        if re.fullmatch(r"/baux/\d+/(abonnement|rappel)", retour):
+            return RedirectResponse(retour, status_code=303)
         return RedirectResponse(f"/envois/{envoi_id}", status_code=303)
 
     @app.post("/actions/synchroniser")

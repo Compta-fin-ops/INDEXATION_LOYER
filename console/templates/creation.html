@@ -5,6 +5,7 @@
 <h1>Créer l'abonnement de {{ sit.bail.locataire }}</h1>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }} · {{ a.dossier.nom }}</p>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% import "_blocage.html" as BL with context %}{{ BL.envois(bloquants, '/baux/' ~ sit.bail.id ~ '/abonnement') }}
 {{ M.mode_finalisation(prop.mode, a.dossier) }}
 <div class="deux">
   <div class="carte">

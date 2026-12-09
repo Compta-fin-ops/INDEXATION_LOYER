@@ -476,3 +476,34 @@ def test_lever_le_blocage_d_un_envoi_dont_l_abonnement_a_ete_supprime_dans_penny
     # le contrôle de création ne retient plus cet envoi
     e = dict(cx.execute("SELECT * FROM envois").fetchone())
     assert e["acquitte"].endswith("· test.administrateur") and e["etat"] == "créé"       # le journal garde la trace de la création
+
+
+def test_lever_le_blocage_depuis_la_page_de_creation(console):
+    """La page de création dit quel envoi la bloque, ce que Pennylane en dit, et permet de lever le blocage sur place."""
+    import re
+    c, cx, bail_id, _ = console
+    debut = re.search(r"&#34;start&#34;: &#34;(\d{4}-\d{2}-\d{2})&#34;", c.get(f"/baux/{bail_id}/abonnement").text).group(1)
+    cx.execute("""INSERT INTO envois (horodatage, dossier, bail_id, bail_code, locataire, cle, empreinte, corps, etat, mode, subscription_id)
+                  VALUES ('2026-11-20T10:00:00', 'HALLES', ?, 'B01', 'Boulangerie Martin', ?, 'e', '{}', 'créé', 'pennylane', 8001)""",
+               (bail_id, f"HALLES|B01|{debut}"))
+    cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-20T10:01:00' WHERE code='HALLES'")
+    cx.commit()
+    envoi = cx.execute("SELECT id FROM envois").fetchone()["id"]
+    # Pennylane n'a pas été relu depuis l'envoi : la page nomme l'envoi et dit d'actualiser, sans offrir la levée
+    page = c.get(f"/baux/{bail_id}/abonnement").text
+    assert f"L'envoi n° {envoi} bloque cette création" in page and "Actualiser" in page and 'name="retour"' not in page
+    # l'abonnement a été supprimé dans Pennylane, puis Pennylane relu : la levée se fait ici, et ramène à la page de création
+    cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-21T09:00:00' WHERE code='HALLES'")
+    cx.commit()
+    page = c.get(f"/baux/{bail_id}/abonnement").text
+    assert "le blocage peut être levé" in page and f'action="/envois/{envoi}/acquitter"' in page
+    r = c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui", "retour": f"/baux/{bail_id}/abonnement"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/baux/{bail_id}/abonnement"
+    apres = c.get(f"/baux/{bail_id}/abonnement").text
+    assert "bloque cette création" not in apres and "Le journal ne contient aucun envoi pour cette clé" not in apres.split("Aucun envoi antérieur")[0]
+    assert "✖</span>\n        <span><span class=\"fort\">Aucun envoi antérieur" not in apres          # ce contrôle-là est repassé au vert
+    # un retour qui n'est pas une page de création du bail n'est pas suivi
+    cx.execute("UPDATE envois SET acquitte=''")
+    cx.commit()
+    r = c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui", "retour": "https://exemple.invalid/"}, follow_redirects=False)
+    assert r.headers["location"] == f"/envois/{envoi}"

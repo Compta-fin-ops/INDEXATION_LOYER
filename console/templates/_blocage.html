@@ -1,0 +1,21 @@
+{% macro envois(bloquants, retour) %}
+{% for e in bloquants %}{% set objet = 'la facture' if e.nature == 'facture' else "l'abonnement" %}{% set numero = e.facture_id if e.nature == 'facture' else e.subscription_id %}
+<div class="carte" id="blocage">
+  <h2>L'envoi n° {{ e.id }} bloque cette création</h2>
+  {% if e.etat != 'créé' %}
+  <p style="margin-top: 0">Cet envoi du {{ e.horodatage[:10] | date_fr }} est resté sans réponse de Pennylane : ce qu'il demandait a pu être créé. Vérifier dans Pennylane, puis <a class="fort" href="/envois/{{ e.id }}">acquitter l'envoi</a> (administrateur).</p>
+  {% elif e.disparu is true %}
+  <p style="margin-top: 0">Le {{ e.horodatage[:10] | date_fr }}, la console a créé {{ objet }} n° {{ numero }} pour ce bail et cette période. D'après la dernière lecture de Pennylane, {{ 'elle' if e.nature == 'facture' else 'il' }} n'y est plus{% if e.statut_lu %} en activité (statut « {{ STATUTS.get(e.statut_lu, e.statut_lu) }} »){% endif %} : le blocage peut être levé.</p>
+  {% if utilisateur.role == 'administrateur' %}<form method="post" action="/envois/{{ e.id }}/acquitter">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <label class="choix-mode"><input type="checkbox" name="verifie" value="oui" required> <span>Je confirme : ce qui avait été créé par l'envoi n° {{ e.id }} a été supprimé ou arrêté dans Pennylane, et une nouvelle création peut être préparée.</span></label>
+    <p class="actions" style="margin-top: 8px"><button type="submit" class="principal">Lever le blocage</button> <a href="/envois/{{ e.id }}">Voir l'envoi</a></p>
+  </form>{% else %}<p class="discret petit" style="margin-bottom: 0">La levée du blocage est réservée à un administrateur.</p>{% endif %}
+  {% elif e.disparu is false %}
+  <p style="margin: 0">Le {{ e.horodatage[:10] | date_fr }}, la console a créé {{ objet }} n° {{ numero }} pour ce bail et cette période, et Pennylane {{ 'la' if e.nature == 'facture' else 'le' }} contient toujours (statut « {{ STATUTS.get(e.statut_lu, e.statut_lu) }} », lu à la dernière collecte). Rien à recréer. Si vous venez de {{ 'la' if e.nature == 'facture' else 'le' }} supprimer dans Pennylane, cliquer sur « Actualiser ». <a href="/envois/{{ e.id }}">Voir l'envoi</a></p>
+  {% else %}
+  <p style="margin: 0">Le {{ e.horodatage[:10] | date_fr }} à {{ e.horodatage[11:16] }}, la console a créé {{ objet }}{% if numero %} n° {{ numero }}{% endif %} pour ce bail et cette période. {% if e.mode == 'simulation' %}C'était une simulation.{% else %}Pour savoir s'{{ 'elle' if e.nature == 'facture' else 'il' }} existe encore, Pennylane doit être relu au moins cinq minutes après cet envoi : cliquer sur « Actualiser », puis revenir ici.{% endif %} <a href="/envois/{{ e.id }}">Voir l'envoi</a></p>
+  {% endif %}
+</div>
+{% endfor %}
+{% endmacro %}
