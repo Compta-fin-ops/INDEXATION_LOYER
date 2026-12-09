@@ -503,6 +503,21 @@ signalée. Quand la console ne peut pas désigner la ligne de loyer avec certitu
 ligne égale à la provision du bail, remise, quantité différente de 1), elle ne recopie pas les lignes : elle
 construit les siennes d'après le bail et l'écrit dans les contrôles. Une remise n'est jamais reconduite.
 
+### Le nom de l'abonnement
+
+L'abonnement créé ne reprend pas le nom de l'abonnement existant, souvent « Facture » suivi du nom du client. Il
+reçoit un nom qui le fait reconnaître dans la liste de Pennylane sans l'ouvrir : le code du bail, le début de la
+désignation du local, la période couverte, et ce qui fixe le loyer de cette période.
+
+| Cas | Nom |
+|---|---|
+| Période qui suit une révision | `Loyer B04 – Acajou – 01/2027 à 12/2027 – ILC révisé au 01/01/2027` |
+| Période avant la prochaine révision | `Loyer B01 – 12 rue des Halles – 01/2027 à 03/2027 – ILC, loyer en vigueur` |
+| Bail à loyer fixe | `Loyer B02 – 12 rue des Halles – 12/2026 à 11/2027 – loyer fixe` |
+
+Le nom du client n'y figure pas : Pennylane l'affiche déjà. Le nom est montré sur la page de préparation, avant
+la création. L'objet et les lignes de la facture, eux, restent ceux de l'abonnement existant.
+
 ### La mention de suivi des révisions
 
 Pour un bail calculé par la console, la mention portée sur les factures est produite par elle :

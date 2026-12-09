@@ -10,6 +10,7 @@
   <div class="carte">
     <h2>Ce qui sera créé</h2>
     <dl class="fiche">
+      <dt>Nom dans Pennylane</dt><dd class="fort">{{ prop.corps.label }}</dd>
       <dt>Début</dt><dd>{{ prop.debut | date_fr }}</dd>
       <dt>Occurrences</dt><dd>{{ prop.occurrences or 'sans terme' }}{% if prop.derniere_occurrence %}, la dernière le {{ prop.derniere_occurrence | date_fr }}{% endif %}</dd>
       <dt>Par occurrence</dt><dd>{% for l in prop.corps.customer_invoice_data.invoice_lines %}{{ l.raw_currency_unit_price | float | eur2 }} HT · {{ l.label }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>

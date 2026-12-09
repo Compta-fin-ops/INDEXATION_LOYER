@@ -98,7 +98,10 @@ def test_abonnement_propose_reprend_l_abonnement_existant(base):
     _, c, cx, _ = base(True, PARAMETRES)
     page = c.get("/baux/1/abonnement").text
     corps = _corps(page, "billing_subscriptions")
-    assert (corps["payment_conditions"], corps["payment_method"], corps["label"]) == ("30_days", "gocardless_direct_debit", "Loyer Halles")
+    assert (corps["payment_conditions"], corps["payment_method"]) == ("30_days", "gocardless_direct_debit")
+    # le nom de l'abonnement n'est pas recopié : il dit le bail, le local, la période et ce qui fixe le loyer
+    assert corps["label"] == "Loyer B01 – 12 rue des Halles – 01/2027 à 03/2027 – ILC, loyer en vigueur"
+    assert "Nom dans Pennylane" in page
     assert corps["mode"] == {"type": "awaiting_validation"}                     # le brouillon reste imposé
     donnees = corps["customer_invoice_data"]
     assert (donnees["customer_invoice_template_id"], donnees["pdf_invoice_subject"], donnees["pdf_invoice_free_text"]) == (

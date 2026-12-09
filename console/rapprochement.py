@@ -593,6 +593,19 @@ def _reprise(modele: dict | None, repris: dict, mention: str) -> dict | None:
 # ---------------------------------------------------------------------------
 # Proposition d'abonnement : une période d'indexation, bornée par count
 # ---------------------------------------------------------------------------
+def libelle_abonnement(bail: dict, debut: date, dernier: date | None, revise_le: date | None, fixe: bool = False) -> str:
+    """Nom de l'abonnement dans Pennylane : ce qui permet de le reconnaître dans la liste sans l'ouvrir.
+
+    Le bail, le local, la période couverte, et ce qui fixe le loyer de cette période : la révision appliquée, le
+    loyer en vigueur si la période précède la révision, ou « loyer fixe ». Le nom du client n'y est pas : Pennylane
+    l'affiche déjà. Exemple : « Loyer B04 – Acajou – 01/2027 à 12/2027 – ILC révisé au 01/01/2027 »."""
+    local = re.split(r",| – | - ", bail.get("local") or "")[0].strip()[:32]
+    periode = f"{debut:%m/%Y}" + (f" à {dernier:%m/%Y}" if dernier and (dernier.year, dernier.month) != (debut.year, debut.month) else "")
+    indice = bail.get("indice") or ""
+    regle = "loyer fixe" if fixe else f"{indice} révisé au {_fr(revise_le)}" if revise_le else f"{indice}, loyer en vigueur".strip(", ")
+    return " – ".join(x for x in (f"Loyer {bail.get('code') or ''}".strip(), local, periode, regle) if x)[:100]
+
+
 def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, reglages: dict | None = None,
                         modele: dict | None = None) -> dict:
     """Corps de POST /billing_subscriptions pour la période allant jusqu'à la prochaine révision.
@@ -666,7 +679,8 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     donnees["invoice_lines"] = lignes
     corps = {
         "customer_id": bail.get("customer_id"),
-        "label": (modele or {}).get("label") or f"Loyer {bail.get('local', '')}",
+        "label": libelle_abonnement(bail, debut, ajouter_mois(debut, pas * (count - 1)) if count else None,
+                                    revise_le if periode_revisee else None, fixe),
         "start": debut.isoformat(),
         "mode": {"type": reglages.get("mode", "awaiting_validation")},
         "payment_conditions": p.get("conditions") or reglages.get("payment_conditions", "upon_receipt"),

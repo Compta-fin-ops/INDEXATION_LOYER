@@ -344,6 +344,7 @@ def test_bail_a_loyer_fixe_sans_indexation(console):
     # abonnement proposé : douze mois, au même loyer, et il passe le contrôle de bornage
     p = rp.proposer_abonnement(b, None, AUJ)
     assert p["occurrences"] == 12 and p["loyer_connu"] and "douze mois" in p["note"]
+    assert p["corps"]["label"] == "Loyer B02 – 12 rue des Halles – 12/2026 à 11/2027 – loyer fixe"
     assert p["corps"]["customer_invoice_data"]["invoice_lines"][0]["raw_currency_unit_price"] == "1000.00"
     sit = rp.SituationBail(bail=b)
     borne = next(k for k in ecriture.controler(sit, {**p, "corps": ecriture.imposer_brouillon(p["corps"])}, {}, [], AUJ, True)
@@ -429,6 +430,7 @@ def test_abonnement_suivant_propose_des_que_le_loyer_revise_est_connu():
         p = proposition(bail(), fin, date(2026, 12, 9))
         assert p and (p["debut"], p["occurrences"], p["derniere_occurrence"]) == ("2027-01-01", 12, "2027-12-01"), fin
         assert p["corps"]["customer_invoice_data"]["invoice_lines"][0]["raw_currency_unit_price"] == "3170.22"
+        assert p["corps"]["label"] == "Loyer B01 – X – 01/2027 à 12/2027 – ILC révisé au 01/01/2027"
     # loyer révisé connu : proposé jusqu'à quatre mois avant ; inconnu : seulement à l'approche du terme
     assert proposition(bail(), "2026-12-31", date(2026, 9, 15)) is not None
     assert proposition(bail(), "2026-12-31", date(2026, 7, 1)) is None
