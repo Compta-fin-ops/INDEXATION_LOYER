@@ -78,11 +78,11 @@ def ecart(texte: str, favorable: bool | None) -> str:
     return f'<font name="ZapfDingbats" color="#c5391f" size="5.5">n</font> <font color="#c5391f"><b>{texte}</b></font>'
 
 
-def style_tableau(entete: bool = True, total: bool = False, taille: float = 8.5, marge: float = 6) -> list:
+def style_tableau(entete: bool = True, total: bool = False, taille: float = 8.5, marge: float = 6, interligne: float = 4) -> list:
     """Commandes de TableStyle de la charte, pour un tableau dont la première ligne est l'en-tête."""
     debut = 1 if entete else 0
     cmd = [("FONT", (0, 0), (-1, -1), CHIFFRES, taille), ("TEXTCOLOR", (0, 0), (-1, -1), ENCRE),
-           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), interligne), ("BOTTOMPADDING", (0, 0), (-1, -1), interligne),
            ("LEFTPADDING", (0, 0), (-1, -1), marge), ("RIGHTPADDING", (0, 0), (-1, -1), marge),
            ("LINEBELOW", (0, debut), (-1, -1), 0.5, GRAPHITE)]
     if entete:
@@ -94,16 +94,16 @@ def style_tableau(entete: bool = True, total: bool = False, taille: float = 8.5,
     return cmd
 
 
-def synthese(cases: list[tuple[str, str]], largeur: float) -> Table:
+def synthese(cases: list[tuple[str, str]], largeur: float, k: float = 1.0) -> Table:
     """Encadré de synthèse qui ouvre le document : fond papier, filet marine en tête, une étiquette et une valeur
     par case. Le lecteur y trouve la réponse avant de lire."""
-    etiquette = ParagraphStyle("case-etiquette", parent=SURTITRE, textColor=ENCRE, spaceAfter=3)
-    valeur = ParagraphStyle("case-valeur", parent=CORPS, fontName=GRAS, fontSize=13, leading=16, textColor=MARINE, spaceAfter=0)
+    etiquette = ParagraphStyle("case-etiquette", parent=SURTITRE, textColor=ENCRE, spaceAfter=3 * k, fontSize=7.5 * k, leading=10 * k)
+    valeur = ParagraphStyle("case-valeur", parent=CORPS, fontName=GRAS, fontSize=13 * k, leading=16 * k, textColor=MARINE, spaceAfter=0)
     t = Table([[[Paragraph(e.upper(), etiquette), Paragraph(v, valeur)] for e, v in cases]],
               colWidths=[largeur / len(cases)] * len(cases), hAlign="LEFT")
     t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), PAPIER), ("LINEABOVE", (0, 0), (-1, 0), 2, MARINE),
-                           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 9),
-                           ("BOTTOMPADDING", (0, 0), (-1, -1), 10), ("LEFTPADDING", (0, 0), (-1, -1), 10),
+                           ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 9 * k),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 10 * k), ("LEFTPADDING", (0, 0), (-1, -1), 10),
                            ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
     return t
 

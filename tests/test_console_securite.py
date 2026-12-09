@@ -385,3 +385,26 @@ def test_produits_de_facturation_par_societe():
     assert ("a_traiter", "Ligne de charges sans produit Pennylane") in par_bail[3]
     assert ("info", "Produit de la ligne de loyer différent de celui des autres baux") in par_bail[3]
     assert ("a_traiter", "Loyer et charges facturés sur le même produit") in par_bail[4]
+
+
+def test_le_courrier_au_locataire_tient_sur_une_page(console, indices):
+    """Même dans le cas le plus long (adresses sur plusieurs lignes, charges, plafond appliqué), une seule page ; et le
+    courrier ne cite que le montant du virement à mettre en place, jamais l'ancien."""
+    import re
+    from indexation_loyer import insee
+    from tests.test_console_baux import ILC
+    c, cx, bail_id, _ = console
+    insee.ecrire_cache([insee.Observation("ILC", "001532540", t, v, "A", "2026-12-20", "TEST", "2026-12-21")
+                        for t, v in {**ILC, "2026-T4": 150.00}.items()], indices)
+    cx.execute("UPDATE baux SET plafond_annuel_pct=2, adresse_locataire=?, local=? WHERE id=?",
+               ("Zone d'activité des Grands Champs\nBâtiment C, 2e étage, porte 14\n12 bis avenue du Général de Gaulle\n37000 Tours Cedex 9",
+                "12 rue des Halles, Tours – local commercial en rez-de-chaussée avec réserve et deux emplacements de stationnement", bail_id))
+    cx.execute("UPDATE dossiers SET adresse='Résidence du Marché, bâtiment A\n1 place du Marché\nBP 1234\n37000 Tours Cedex 1' WHERE code='HALLES'")
+    cx.commit()
+    for numero in (1, 4):
+        pdf = c.get(f"/baux/{bail_id}/revisions/{numero}/courrier.pdf").content
+        assert len(re.findall(rb"/Type\s*/Page[^s]", pdf)) == 1, numero
+    from indexation_loyer import courriers
+    modele = courriers.charger_modele()
+    assert "au lieu de" not in modele["virement"] and "{total_ttc_precedent}" not in modele["virement"]
+    assert courriers.ECHELLES[0] == 1.0 and min(courriers.ECHELLES) >= 0.8             # jamais sous 8 points

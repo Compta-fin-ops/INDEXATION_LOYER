@@ -122,10 +122,11 @@ def valeurs_courrier(societe: Societe, bail: Bail, l: calcul.LigneRevision) -> d
     }
 
 
-def _styles():
-    """Styles du courrier, pris dans la charte : texte en encre, titres et objet en marine, notes en gris."""
+def _styles(k: float = 1.0):
+    """Styles du courrier, pris dans la charte : texte en encre, titres et objet en marine, notes en gris.
+    `k` réduit tailles et interlignes d'un même facteur, pour faire tenir le courrier sur une page."""
     base = ParagraphStyle("base", parent=charte.CORPS, alignment=TA_JUSTIFY)
-    return {
+    styles = {
         "base": base,
         "droite": ParagraphStyle("droite", parent=charte.CORPS, alignment=TA_RIGHT),
         "entete": ParagraphStyle("entete", parent=charte.TITRE_2, spaceBefore=0, spaceAfter=1),
@@ -133,6 +134,10 @@ def _styles():
         "objet": ParagraphStyle("objet", parent=charte.CORPS, fontName=charte.GRAS, textColor=charte.MARINE, spaceBefore=6, spaceAfter=3),
         "demo": charte.DEMO,
     }
+    if k == 1:
+        return styles
+    return {nom: ParagraphStyle(nom + "-k", parent=st, fontSize=st.fontSize * k, leading=st.leading * k,
+                                spaceAfter=st.spaceAfter * k, spaceBefore=st.spaceBefore * k) for nom, st in styles.items()}
 
 
 def _xml(texte) -> str:
@@ -152,19 +157,33 @@ def _synthese(v: dict, l: calcul.LigneRevision, gel: bool, attente: bool) -> lis
     if gel:
         return [("Loyer annuel HT", v["loyer_precedent_annuel"]), ("Révision du", jour), ("Décision", "Loyer maintenu")]
     variation = f"{l.variation_pct * 100:+.2f} %".replace(".", ",").replace("-", "−") if l.variation_pct is not None else "—"
-    return [("Nouveau loyer annuel HT", v["loyer_nouveau_annuel"]), ("À compter du", jour), ("Variation du loyer", variation)]
+    return [("Nouveau loyer annuel HT", f"{v['loyer_nouveau_annuel']} ({variation})"), ("À compter du", jour),
+            (f"À régler par {v['unite']}, TTC", v["total_ttc_nouveau"])]
+
+
+ECHELLES = (1.0, 0.96, 0.92, 0.88, 0.84, 0.8)   # 10 pt au départ, jamais sous 8 pt
 
 
 def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict | None = None,
                aujourdhui: date | None = None) -> Path:
+    """Le courrier d'une révision, sur une seule page : s'il déborde, il est recomposé un peu plus petit, jusqu'à
+    tenir. À la plus petite échelle, il sort tel quel, sur deux pages s'il le faut."""
     modele = modele or charger_modele()
     aujourdhui = aujourdhui or date.today()
+    for k in ECHELLES:
+        if _composer(societe, bail, l, chemin, modele, aujourdhui, k) <= 1:
+            break
+    return chemin
+
+
+def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict, aujourdhui: date, k: float) -> int:
+    """Compose le courrier à l'échelle `k` et retourne son nombre de pages."""
     v = valeurs_courrier(societe, bail, l)
-    st = _styles()
+    st = _styles(k)
     gel = est_gel(l.decision)
     attente = (not gel) and l.loyer_retenu is None
 
-    doc = SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=22 * mm, rightMargin=22 * mm, topMargin=18 * mm, bottomMargin=22 * mm,
+    doc = SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=22 * mm, rightMargin=22 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
                             title=f"Révision de loyer – {bail.local}", author=societe.nom)
     vx = {**v, **{k: _xml(v[k]) for k in ("locataire", "local", "bailleur", "signataire", "qualite") if k in v}}   # dans un paragraphe
     mention = modele["mention_bas_de_page"].format(**v)
@@ -178,22 +197,22 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
         charte.pied(canvas, texte, A4[0], 22 * mm + 6, _doc.page if _doc.page > 1 else None)
     el = []
     if societe.demo:
-        el += [Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES", st["demo"]), Spacer(1, 4 * mm)]
+        el += [Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES", st["demo"]), Spacer(1, 4 * mm * k)]
     el += [Paragraph(f"<b>{_xml(societe.nom)}</b>", st["entete"])]
     if societe.adresse:
         el.append(Paragraph(_nl(societe.adresse), st["base"]))
     if societe.siren:
         el.append(Paragraph(f"SIREN {_xml(societe.siren)}", st["petit"]))
-    el += [Spacer(1, 8 * mm),
+    el += [Spacer(1, 8 * mm * k),
            Paragraph(f"<b>{_xml(bail.locataire)}</b><br/>{_nl(bail.adresse_courrier)}", st["droite"]),
-           Spacer(1, 6 * mm),
+           Spacer(1, 6 * mm * k),
            Paragraph(f"{_xml(societe.ville_signature) + ', ' if societe.ville_signature else ''}le {aujourdhui:%d/%m/%Y}", st["droite"]),
-           Spacer(1, 4 * mm)]
+           Spacer(1, 4 * mm * k)]
     objet = modele["objet_gel" if gel else "objet_attente" if attente else "objet_application"].format(**vx)
     el += [Paragraph(f"Objet : {objet}", st["objet"]),
            Paragraph(f"Bail du {v['date_effet_bail']} – locaux : {_xml(bail.local)}", st["petit"]),
-           Spacer(1, 2 * mm), charte.synthese(_synthese(v, l, gel, attente), largeur_texte),
-           Spacer(1, 5 * mm), Paragraph(modele["intro"], st["base"])]
+           Spacer(1, 2 * mm * k), charte.synthese(_synthese(v, l, gel, attente), largeur_texte, k),
+           Spacer(1, 5 * mm * k), Paragraph(modele["intro"], st["base"])]
     if gel:
         paras = list(modele["gel"])
         if l.decision.endswith("rattrapage possible") or bail.methode == "Base fixe":
@@ -210,7 +229,7 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
     if not attente:
         # tableaux de la charte : en-tête marine, un filet sous chaque ligne, total sous un filet marine, sans fond
         cadre = lambda t, entete=True, total=False: t.setStyle(TableStyle([
-            *charte.style_tableau(entete, total, 9), ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            *charte.style_tableau(entete, total, 9 * k, interligne=3.5 * k), ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
             *([("LINEABOVE", (0, 0), (-1, 0), 0.5, charte.GRAPHITE)] if not entete else [])]))
         # 1. le calcul de l'indice
         calc = [[f"Indice {v['indice']} du {v['trimestre_reference']}", v["valeur_reference"]],
@@ -218,30 +237,31 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
                 ["Variation de l'indice", f"{(l.coefficient - 1) * 100:+.2f} %".replace(".", ",") if l.coefficient else "—"]]
         t = Table(calc, colWidths=[largeur_texte * 0.7, largeur_texte * 0.3], hAlign="LEFT")
         cadre(t, entete=False)
-        el += [Spacer(1, 1 * mm), t, Spacer(1, 4 * mm)]
+        el += [Spacer(1, 1 * mm * k), t, Spacer(1, 4 * mm * k)]
         # 2. ce qui change pour le locataire : annuel, puis chaque échéance, jusqu'au montant TTC à régler
         u = v["unite"]
         avant, apres = montants_echeance(bail, l.loyer_precedent), montants_echeance(bail, l.loyer_precedent if gel else l.loyer_retenu)
-        titre_col = ParagraphStyle("tc", parent=charte.ENTETE_DROITE, fontSize=9, leading=11)
-        tab = [["", Paragraph("Avant<br/>la révision", titre_col),
-                Paragraph("Maintenu" if gel else "À compter de<br/>" + v["mois_revision"], titre_col)],
-               ["Loyer annuel hors taxes", v["loyer_precedent_annuel"], v["loyer_nouveau_annuel"]],
-               [f"Loyer hors taxes, par {u}", _eur(avant["loyer"]), _eur(apres["loyer"])]]
+        titre_col = ParagraphStyle("tc", parent=charte.ENTETE_DROITE, fontSize=9 * k, leading=11 * k)
+        # une seule colonne de montants, ceux qui s'appliquent : l'ancien montant à régler n'est cité nulle part,
+        # pour qu'il ne soit pas repris par erreur dans un virement
+        tab = [["", Paragraph("Loyer maintenu" if gel else "À compter de " + v["mois_revision"], titre_col)],
+               ["Loyer annuel hors taxes", v["loyer_nouveau_annuel"]],
+               [f"Loyer hors taxes, par {u}", _eur(apres["loyer"])]]
         if bail.charges_annuelles_ht:
-            tab.append([f"Provision sur charges hors taxes, par {u}", _eur(avant["charges"]), _eur(apres["charges"])])
-        tab += [[f"TVA à {bail.tva_pct:g} %, par {u}".replace(".", ","), _eur(avant["tva"]), _eur(apres["tva"])],
-                [f"Montant à régler TTC, par {u}", _eur(avant["ttc"]), _eur(apres["ttc"])]]
-        t = Table(tab, colWidths=[largeur_texte * 0.46, largeur_texte * 0.24, largeur_texte * 0.30], hAlign="LEFT")
+            tab.append([f"Provision sur charges hors taxes, par {u}", _eur(apres["charges"])])
+        tab += [[f"TVA à {bail.tva_pct:g} %, par {u}".replace(".", ","), _eur(apres["tva"])],
+                [f"Montant à régler TTC, par {u}", _eur(apres["ttc"])]]
+        t = Table(tab, colWidths=[largeur_texte * 0.64, largeur_texte * 0.36], hAlign="LEFT")
         cadre(t, total=True)
-        el += [t, Spacer(1, 5 * mm)]
+        el += [t, Spacer(1, 5 * mm * k)]
         if not gel and avant["ttc"] != apres["ttc"] and modele.get("virement"):
             suite = modele.get("rappel_baisse" if apres["ttc"] < avant["ttc"] else "rappel_hausse", "")
             el.append(Paragraph((modele["virement"] + (" " + suite if suite else "")).format(**vx), st["base"]))
-    el += [Paragraph(modele["cloture"], st["base"]), Spacer(1, 8 * mm),
+    el += [Paragraph(modele["cloture"], st["base"]), Spacer(1, 8 * mm * k),
            Paragraph(f"{vx['signataire']}<br/>{vx['qualite']}, {_xml(societe.nom)}", st["droite"])]
     chemin.parent.mkdir(parents=True, exist_ok=True)
     doc.build(el, onFirstPage=_pied, onLaterPages=_pied)
-    return chemin
+    return doc.page
 
 
 def generer(societe: Societe, cibles: list[Cible], dossier: Path, aujourdhui: date | None = None) -> list[Path]:

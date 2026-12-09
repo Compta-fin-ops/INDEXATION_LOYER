@@ -21,7 +21,7 @@
   ],
   "cloture": "Nous restons à votre disposition pour tout renseignement et vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées.",
   "mention_bas_de_page": "Document préparé par le Cabinet MCL",
-  "virement": "Le nouveau montant s'applique à compter de l'échéance de {mois_revision}. Si vous réglez votre loyer par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} par {unite}, au lieu de {total_ttc_precedent}.",
+  "virement": "Le nouveau montant s'applique à compter de l'échéance de {mois_revision}. Si vous réglez votre loyer par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} par {unite}.",
   "rappel_hausse": "Le cas échéant, le complément dû depuis le {date_revision} vous sera facturé séparément.",
   "rappel_baisse": "Le cas échéant, la somme versée en trop depuis le {date_revision} vous sera remboursée ou imputée sur une prochaine échéance."
 }

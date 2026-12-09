@@ -140,6 +140,7 @@ DM Sans (fichiers dans `indexation_loyer/polices/`, repli sur Helvetica s'ils ma
 | Montants | Chiffres de chasse égale, alignés à droite |
 | Écarts de la situation des loyers | Hausse de loyer, favorable au bailleur : vert-de-gris gras. Baisse : vermillon gras précédé d'un petit carré. Le signe est toujours écrit |
 | Courrier au locataire | Aucune couleur d'écart : une hausse n'y est pas présentée comme favorable |
+| Courrier au locataire, mise en page | Une seule page : s'il déborde, il est recomposé un peu plus petit, sans descendre sous 8 points. Le tableau ne donne que les montants qui s'appliquent ; l'ancien montant à régler n'est cité nulle part, pour ne pas être repris par erreur dans un virement |
 
 Le logo du cabinet figure sur les documents que le cabinet remet à son client : situation des loyers et état
 annuel des révisions (logo complet en première page, symbole seul sur les suivantes). Il ne figure pas sur les
