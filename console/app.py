@@ -411,18 +411,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 return None, None
         return None, None
 
-    @app.get("/", response_class=HTMLResponse)
-    @app.get("/baux", response_class=HTMLResponse)
-    def page_baux(request: Request, filtre: str = "", q: str = "", periode: str = "", du: str = "", au: str = "", indice: str = "",
-                  horizon: int = 90):
-        """Page d'accueil : tous les baux, regroupés par société. Les tuiles filtrent par situation ; la date de
-        réindexation, la disponibilité de l'indice et la recherche (société, bail, locataire, local) se combinent."""
-        horizon = min(max(horizon, 30), 730)
-        filtre = filtre if filtre in FILTRES_BAUX else ""
-        periode = periode if periode in PERIODES else ""
-        indice = indice if indice in INDICES_DISPO else ""
-        debut, fin = bornes(periode, du, au)
-        an = analyses()
+    def composer(an: list[dict], filtre: str = "", mot: str = "", debut: date | None = None, fin: date | None = None,
+                 indice: str = "", periode: str = "", horizon: int = 90) -> tuple[list[dict], dict]:
+        """Lignes de la liste des baux, société par société, et compteurs des tuiles. Sert à l'accueil et à la page
+        d'une société : même tableau, mêmes états."""
         pilote = pilotage(an, horizon)
         pilotes = {l["bail"]["id"] for l in pilote}
         etats: dict[int, set] = {}
@@ -480,7 +472,6 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     "variation": None, "courrier_le": None, "courrier": False,
                     "abonnement_pret": sit.suivant is not None}
 
-        mot = q.strip().lower()
         societes = []
         for a in an:
             dsr = a["dossier"]
@@ -506,6 +497,24 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                  "compte": {f: sum(1 for x in a["situations"] if f in etats.get(x.bail["id"], set())) for f in FILTRES_BAUX}})
         compte = {f: sum(1 for v in etats.values() if f in v) for f in FILTRES_BAUX}
         compte["orphelins"] = sum(1 for a in an for e in a["ecarts"] if e.type == "ORPHELIN")
+        clients = {a["dossier"]["code"]: {c["id"]: c for c in depot.clients_du_dossier(cx, a["dossier"]["code"])} for a in an}
+        for x in societes:
+            for l in x["lignes"]:
+                l["client"] = clients[x["a"]["dossier"]["code"]].get(l["sit"].bail.get("customer_id"))
+        return societes, compte
+
+    @app.get("/", response_class=HTMLResponse)
+    @app.get("/baux", response_class=HTMLResponse)
+    def page_baux(request: Request, filtre: str = "", q: str = "", periode: str = "", du: str = "", au: str = "", indice: str = "",
+                  horizon: int = 90):
+        """Page d'accueil : tous les baux, regroupés par société. Les tuiles filtrent par situation ; la date de
+        réindexation, la disponibilité de l'indice et la recherche (société, bail, locataire, local) se combinent."""
+        horizon = min(max(horizon, 30), 730)
+        filtre = filtre if filtre in FILTRES_BAUX else ""
+        periode = periode if periode in PERIODES else ""
+        indice = indice if indice in INDICES_DISPO else ""
+        debut, fin = bornes(periode, du, au)
+        societes, compte = composer(analyses(), filtre, q.strip().lower(), debut, fin, indice, periode, horizon)
         params = {k: v for k, v in (("filtre", filtre), ("q", q), ("periode", periode), ("indice", indice),
                                     ("du", du if periode == "perso" else ""), ("au", au if periode == "perso" else "")) if v}
 
@@ -520,15 +529,67 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.get("/dossiers/{code}", response_class=HTMLResponse)
     def dossier(request: Request, code: str):
+        """Fiche d'une société, onglet « Baux » : le même tableau que l'accueil, pour cette société seule."""
         an = analyses(code)
         if not an:
             raise HTTPException(404, "Dossier inconnu")
-        return gabarits.TemplateResponse(request, "dossier.html", contexte(request, page="bord", a=an[0], s=synthese(an)))
+        societes, _ = composer(an)
+        return gabarits.TemplateResponse(request, "dossier.html", contexte(
+            request, page="baux", d=an[0]["dossier"], a=an[0], x=societes[0], onglet="baux", debut=None, fin=None))
+
+    # ------------------------------------------------ clients Pennylane d'une société
+    def page_clients(request: Request, code: str, erreur: str = "", message: str = "", statut: int = 200):
+        d = dossier_ou_404(code)
+        clients = depot.clients_du_dossier(cx, code)
+        par_id = {c["id"]: c for c in clients}
+        libres = [c for c in clients if not c["baux"]]
+        baux = [dict(r) for r in cx.execute("SELECT id, code, locataire, local, customer_id FROM baux WHERE dossier=? ORDER BY code", (code,))]
+        for b in baux:
+            b["suggestion"] = None if b["customer_id"] is not None else depot.suggerer_client(b["locataire"], libres)
+            b["inconnu"] = b["customer_id"] is not None and b["customer_id"] not in par_id
+        for c in libres:
+            actifs = [a for a in c["abonnements"] if a["statut"] in rp.STATUTS_ACTIFS]
+            c["actifs"] = actifs
+            c["abonnement_modele"] = actifs[-1]["id"] if actifs else None
+        return gabarits.TemplateResponse(request, "clients.html", contexte(
+            request, page="baux", d=d, onglet="clients", clients=clients, baux=baux, libres=libres, erreur=erreur, message=message,
+            fictif=est_fictif(code), a_jeton=bool(jetons.source(d["variable_jeton"])),
+            nommes=sum(1 for c in clients if c["nomme"])), status_code=statut)
+
+    @app.get("/dossiers/{code}/clients", response_class=HTMLResponse)
+    def dossier_clients(request: Request, code: str):
+        return page_clients(request, code)
+
+    @app.post("/dossiers/{code}/clients", response_class=HTMLResponse)
+    async def dossier_clients_rattacher(request: Request, code: str):
+        """Rattache en une fois les baux de la société à leur client Pennylane, choisi par son nom."""
+        dossier_ou_404(code)
+        champs = await formulaire(request)
+        connus = {c["id"]: c for c in depot.clients_du_dossier(cx, code)}
+        changes = 0
+        for b in [dict(r) for r in cx.execute("SELECT id, code, customer_id FROM baux WHERE dossier=?", (code,))]:
+            cle = f"bail_{b['id']}"
+            if cle not in champs:
+                continue
+            v = champs[cle].strip()
+            if v and (not v.isdigit() or (int(v) not in connus and int(v) != b["customer_id"])):
+                return page_clients(request, code, f"Bail {b['code']} : client inconnu de cette société.", statut=400)
+            nouveau = int(v) if v else None
+            if nouveau == b["customer_id"]:
+                continue
+            nom = lambda i: "—" if i is None else connus[i]["libelle"] if i in connus else f"n° {i}"
+            cx.execute("UPDATE baux SET customer_id=? WHERE id=?", (nouveau, b["id"]))
+            referentiel.tracer(cx, "Bail modifié", f"Client Pennylane : {nom(b['customer_id'])} → {nom(nouveau)}", code, b["id"])
+            changes += 1
+        cx.commit()
+        return page_clients(request, code, message=f"{changes} bail/baux rattaché(s) ou modifié(s)." if changes else "Aucun changement.")
 
     # ------------------------------------------------------------------ dossiers
     def page_dossier_form(request: Request, d: dict, erreurs: list[str], creation: bool, statut: int = 200):
+        societe = None if creation else dossier_ou_404(d["code"])           # l'en-tête à onglets montre la société enregistrée
         return gabarits.TemplateResponse(request, "dossier_form.html", contexte(
-            request, page="bord", d=d, erreurs=erreurs, creation=creation), status_code=statut)
+            request, page="reglages" if creation else "baux", d=d, erreurs=erreurs, creation=creation, societe=societe),
+            status_code=statut)
 
     def valider_dossier(champs: dict[str, str], creation: bool) -> tuple[dict, list[str]]:
         t = lambda nom: (champs.get(nom) or "").strip()
@@ -592,13 +653,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return RedirectResponse(f"/dossiers/{code}", status_code=303)
 
     def page_pennylane(request: Request, d: dict, bilan: dict | None = None, erreur: str = "", message: str = "", statut: int = 200,
-                       clients: list[dict] | None = None, tronquee: bool = False, bilan_ecriture: dict | None = None):
-        rattaches: dict = {}
-        for r in cx.execute("SELECT id, code, locataire, customer_id FROM baux WHERE dossier=? AND customer_id IS NOT NULL", (d["code"],)):
-            rattaches.setdefault(r["customer_id"], []).append(dict(r))
+                       bilan_ecriture: dict | None = None):
         return gabarits.TemplateResponse(request, "pennylane.html", contexte(
-            request, page="bord", d=d, b=bilan, erreur=erreur, message=message, clients=clients, tronquee=tronquee,
-            rattaches=rattaches,
+            request, page="baux", d=d, onglet="pennylane", b=bilan, erreur=erreur, message=message,
             source=jetons.source(d["variable_jeton"]), coffre=jetons.disponible(), nom_coffre=jetons.nom_du_coffre(),
             source_ecriture=jetons.source(ecriture.variable_jeton_ecriture(d["variable_jeton"])) if d["variable_jeton"] else "",
             bilan_ecriture=bilan_ecriture, sans_appel=sans_appel(d["code"]),
@@ -633,14 +690,15 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.post("/dossiers/{code}/clients-pennylane", response_class=HTMLResponse)
     def dossier_clients_pennylane(request: Request, code: str):
-        """Lecture seule : les clients du dossier dans Pennylane, pour retrouver l'identifiant à porter sur un bail."""
+        """Lecture seule : relit la liste des clients du dossier dans Pennylane, sans refaire toute la collecte."""
         from .pennylane_api import ClientReel
         d = dossier_reel_ou_409(code)
-        try:
-            clients, tronquee = ClientReel({code: d["variable_jeton"]}).clients(code)
-        except RuntimeError as exc:
-            return page_pennylane(request, d, erreur=f"{exc}. Vérifier que le jeton porte le droit de lecture des clients.", statut=502)
-        return page_pennylane(request, d, clients=clients, tronquee=tronquee)
+        motif = depot.enregistrer_clients(cx, ClientReel({code: d["variable_jeton"]}), code)
+        cx.commit()
+        if motif:
+            return page_clients(request, code, f"Liste des clients illisible : {motif}. Vérifier que le jeton de lecture porte le droit "
+                                               "de lecture des clients (customers).", statut=502)
+        return page_clients(request, code, message="Liste des clients relue dans Pennylane.")
 
     @app.post("/dossiers/{code}/jeton", response_class=HTMLResponse)
     async def dossier_jeton(request: Request, code: str):
@@ -736,8 +794,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     def page_bail_form(request: Request, dossier: dict, b: dict, erreurs: list[str], bail_id: int | None, statut: int = 200,
                        avertissement: str | None = None):
+        clients = depot.clients_du_dossier(cx, dossier["code"])
         return gabarits.TemplateResponse(request, "bail_form.html", contexte(
-            request, page="bord", dossier=dossier, b=b, erreurs=erreurs, bail_id=bail_id, avertissement=avertissement,
+            request, page="baux", dossier=dossier, b=b, erreurs=erreurs, bail_id=bail_id, avertissement=avertissement,
+            clients=clients, noms_clients={c["id"]: c["nom"] for c in clients},
+            abonnements=[dict(r) for r in cx.execute("SELECT * FROM abonnements WHERE dossier=? ORDER BY customer_id, debut DESC", (dossier["code"],))],
             choix={"type_bail": TYPES_BAIL, "periodicite": tuple(PERIODICITES_FACTURATION), "indice": INDICES,
                    "methode": METHODES}), status_code=statut)
 
@@ -755,6 +816,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         depart = {"code": suivant, "tva_pct": 20, "duree_ans": 9, "periodicite_revision_ans": 1, "periodicite": "Mensuelle",
                   "indice": "ILC", "methode": "Chaînée", "type_bail": "Commercial", "customer_id": customer_id}
         note = None
+        if customer_id is not None:                      # bail créé à partir d'un client Pennylane : son nom est repris
+            c = next((x for x in depot.clients_du_dossier(cx, code) if x["id"] == customer_id), None)
+            if c and c["nomme"]:
+                depart["locataire"] = c["nom"]
         abo = cx.execute("SELECT * FROM abonnements WHERE dossier=? AND id=?", (code, abonnement)).fetchone() if abonnement else None
         if abo is not None:                              # bail créé à partir d'un abonnement lu dans Pennylane
             abo = dict(abo)
@@ -821,16 +886,40 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     @app.get("/baux/{bail_id}", response_class=HTMLResponse)
     def bail(request: Request, bail_id: int, message: str = "", erreur: str = ""):
         b = ligne_bail(bail_id)
-        a = analyses(b["dossier"])[0]
+        an = analyses(b["dossier"])
+        a = an[0]
         s = next(x for x in a["situations"] if x.bail["id"] == bail_id)
+        ligne = next(l for l in composer(an)[0][0]["lignes"] if l["sit"].bail["id"] == bail_id)
+        r = ligne["r"]
+        etapes = []                                      # ce qu'il y a à faire sur ce bail, dans l'ordre
+        if b.get("customer_id") is None:
+            etapes.append({"texte": "Rattacher ce bail à son client Pennylane, pour que la console lise sa facturation.",
+                           "lien": f"/dossiers/{b['dossier']}/clients", "bouton": "Choisir le client"})
+        if r and not r["publie"] and not r["gel"] and r["jours"] <= 90:       # au-delà, rien à surveiller encore
+            etapes.append({"texte": f"Réindexation du {_date_fr(r['date'])} : l'indice {r['indice']} n'est pas encore publié."
+                                    + (" La date est dépassée : le loyer en cours reste facturé, un rappel sera dû." if r["jours"] < 0 else ""),
+                           "lien": None, "bouton": ""})
+        elif r and (r["publie"] or r["gel"]) and r["courrier"] and not r["courrier_le"] and r["numero"]:
+            etapes.append({"texte": f"Réindexation du {_date_fr(r['date'])} : éditer le courrier au locataire, puis dater son envoi "
+                                    "dans le tableau des révisions.",
+                           "lien": f"/baux/{bail_id}/revisions/{r['numero']}/courrier.pdf", "bouton": "Courrier PDF"})
+        if s.proposition and s.suivant is None and b.get("customer_id") is not None:
+            etapes.append({"texte": "Créer l'abonnement de la période suivante" + (
+                               ", par duplication de l'abonnement n° " + str(s.proposition["reprise"]["abonnement"])
+                               if s.proposition.get("reprise") else "") + f", à partir du {_date_fr(s.proposition['debut'])}.",
+                           "lien": f"/baux/{bail_id}/abonnement", "bouton": "Préparer l'abonnement"})
+        if s.rappel and s.rappel["echeances"] and s.rappel_facture is None and s.rappel["montant"] > 0:
+            etapes.append({"texte": f"Facturer le rappel de loyer : {s.rappel['echeances']} échéance(s) à l'ancien loyer depuis le "
+                                    f"{_date_fr(s.rappel['depuis'])}.", "lien": f"/baux/{bail_id}/rappel", "bouton": "Préparer le rappel"})
         corps = json.dumps(s.proposition["corps"], ensure_ascii=False, indent=2) if s.proposition else None
         lignes, dec, alerte_indice = [], {}, None
         if b["calcule"]:
             _, lignes, dec = revisions(b)
             alerte_indice = referentiel.controler_indice_de_depart(b, table_indices())
         return gabarits.TemplateResponse(request, "bail.html", contexte(
-            request, page="bord", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
+            request, page="baux", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
             alerte_indice=alerte_indice, message=message, erreur=erreur, mention=rp.mention_speciale(s.bail, jour()),
+            etapes=etapes, client=ligne["client"], r=r,
             pieces=pieces.du_bail(cx, bail_id), NATURES=referentiel.NATURES_PIECE,
             historique=[dict(r) for r in cx.execute(
                 "SELECT * FROM historique WHERE bail_id=? ORDER BY id DESC LIMIT 15", (bail_id,))],
@@ -892,7 +981,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def courriers_lot(request: Request, horizon: int = 90, dossier: str = "", message: str = ""):
         horizon = min(max(horizon, 30), 730)
         return gabarits.TemplateResponse(request, "courriers.html", contexte(
-            request, page="bord", lignes=courriers_a_editer(horizon, dossier), horizon=horizon, dossier=dossier, message=message,
+            request, page="courriers", lignes=courriers_a_editer(horizon, dossier), horizon=horizon, dossier=dossier, message=message,
             noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers ORDER BY nom")}))
 
     @app.get("/courriers/lot.zip")
@@ -1027,7 +1116,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def page_import(request: Request, erreur: str = "", statut: int = 200, imp: dict | None = None, analyse: dict | None = None):
         recents = [dict(r) for r in cx.execute("SELECT id, horodatage, auteur, nom_fichier, etat FROM imports ORDER BY id DESC LIMIT 8")]
         return gabarits.TemplateResponse(request, "import.html", contexte(
-            request, page="bord", erreur=erreur, imp=imp, analyse=analyse, recents=recents,
+            request, page="import", erreur=erreur, imp=imp, analyse=analyse, recents=recents,
             COLONNES=import_tableur.COLONNES), status_code=statut)
 
     @app.get("/import", response_class=HTMLResponse)
@@ -1220,7 +1309,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def page_creation(request: Request, bail_id: int, erreur: str = "", statut: int = 200):
         a, sit, prop, controles = preparer(bail_id)
         return gabarits.TemplateResponse(request, "creation.html", contexte(
-            request, page="bord", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur,
+            request, page="baux", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur,
             possible=ecriture.envoi_possible(controles), empreinte=ecriture.empreinte(prop["corps"]),
             sans_appel=sans_appel(a["dossier"]["code"]),
             corps=json.dumps(prop["corps"], ensure_ascii=False, indent=2)), status_code=statut)
@@ -1241,7 +1330,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def page_rappel(request: Request, bail_id: int, erreur: str = "", statut: int = 200):
         a, sit, prop, controles, simule = preparer_rappel(bail_id)
         return gabarits.TemplateResponse(request, "rappel.html", contexte(
-            request, page="bord", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur, sans_appel=simule,
+            request, page="baux", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur, sans_appel=simule,
             possible=prop is not None and ecriture.envoi_possible(controles),
             empreinte=ecriture.empreinte(prop["corps"]) if prop else "",
             corps=json.dumps(prop["corps"], ensure_ascii=False, indent=2) if prop else ""), status_code=statut)
@@ -1339,6 +1428,17 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                                    f"sur {len(resultats)} demandée(s)")
         cx.commit()
         return page_creations(request, arret, 200, resultats, lot)
+
+    @app.get("/reglages", response_class=HTMLResponse)
+    def reglages(request: Request):
+        """Ce qui ne sert pas tous les jours : sociétés, import, indices, comptes."""
+        societes = [dict(r) for r in cx.execute(
+            "SELECT d.code, d.nom, d.variable_jeton, d.sandbox_confirme, d.source_referentiel, (SELECT COUNT(*) FROM baux b WHERE b.dossier=d.code) AS baux "
+            "FROM dossiers d ORDER BY d.nom")]
+        for d in societes:
+            d["lecture"] = bool(jetons.source(d["variable_jeton"]))
+            d["ecriture"] = ecriture.ecriture_activee(d)
+        return gabarits.TemplateResponse(request, "reglages.html", contexte(request, page="reglages", societes=societes))
 
     @app.get("/envois", response_class=HTMLResponse)
     def envois(request: Request, lot: str = ""):

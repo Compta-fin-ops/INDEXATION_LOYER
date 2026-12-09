@@ -1,0 +1,11 @@
+{% macro entete(d, onglet, collectes={}) %}
+<div class="fil"><a href="/">Baux</a> / {{ d.nom }}</div>
+<h1>{{ d.nom }}</h1>
+<p class="sous-titre">{{ d.code }}{% if d.siren %} · SIREN {{ d.siren }}{% endif %}{% set col = collectes.get(d.code) %}{% if col and not col.message %} · Pennylane lu le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.abonnements }} abonnement(s), {{ col.factures }} facture(s){% endif %}</p>
+<nav class="onglets">
+  <a href="/dossiers/{{ d.code }}" class="{{ 'actif' if onglet == 'baux' }}">Baux</a>
+  <a href="/dossiers/{{ d.code }}/clients" class="{{ 'actif' if onglet == 'clients' }}">Clients Pennylane</a>
+  {% if d.source_referentiel != 'portefeuille fictif' %}<a href="/dossiers/{{ d.code }}/pennylane" class="{{ 'actif' if onglet == 'pennylane' }}">Connexion Pennylane</a>{% endif %}
+  <a href="/dossiers/{{ d.code }}/modifier" class="{{ 'actif' if onglet == 'societe' }}">Société</a>
+</nav>
+{% endmacro %}

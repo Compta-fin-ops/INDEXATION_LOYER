@@ -1,8 +1,8 @@
-{% extends "base.html" %}{% import "_ecart.html" as E with context %}
+{% extends "base.html" %}{% import "_baux.html" as B with context %}
 {% block titre %}Baux · Console des loyers{% endblock %}
 {% block contenu %}
 <h1>Baux par société</h1>
-<p class="sous-titre">{{ nb_baux }} bail/baux affiché(s){% if params %} · <a href="/">retirer tous les filtres</a>{% endif %}. <a href="/nouveau-dossier">Nouvelle société</a> · <a href="/import">Importer un fichier Excel ou CSV</a> · <a href="/courriers?horizon={{ horizon }}">Courriers de réindexation en lot</a></p>
+<p class="sous-titre">{{ nb_baux }} bail/baux affiché(s){% if params %} · <a href="/">retirer tous les filtres</a>{% endif %}. <a href="/nouveau-dossier">Nouvelle société</a> · <a href="/import">Importer des baux</a></p>
 {% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}.</div>{% endfor %}
 
 <div class="tuiles">
@@ -37,37 +37,9 @@
   <summary>
     <span class="nom"><span class="fort">{{ a.dossier.nom }}</span> <span class="discret petit">{{ a.dossier.code }} · {{ a.nb_baux }} bail/baux</span></span>
     <span class="etats">{% if x.orphelins %}<span class="pastille a_traiter">{{ x.orphelins | length }} abonnement(s) sans bail</span> {% endif %}{% for f, libelle in FILTRES.items() if x.compte[f] %}<span class="pastille {{ {'corriger': 'bloquant', 'regulariser': 'a_traiter', 'preparer': 'a_traiter', 'attente': 'neutre'}[f] }}">{{ x.compte[f] }} {{ libelle | lower }}</span> {% endfor %}</span>
-    <span class="liens petit"><a href="/dossiers/{{ a.dossier.code }}">Fiche</a> · <a href="/dossiers/{{ a.dossier.code }}/modifier">Modifier la société</a> · <a href="/dossiers/{{ a.dossier.code }}/pennylane">Pennylane</a> · <a href="/dossiers/{{ a.dossier.code }}/baux/nouveau">Nouveau bail</a> · <a href="/dossiers/{{ a.dossier.code }}/situation-loyers.pdf">Situation PDF</a></span>
+    <span class="liens petit"><a href="/dossiers/{{ a.dossier.code }}">Ouvrir la société</a> · <a href="/dossiers/{{ a.dossier.code }}/clients">Clients Pennylane</a> · <a href="/dossiers/{{ a.dossier.code }}/baux/nouveau">Nouveau bail</a> · <a href="/dossiers/{{ a.dossier.code }}/situation-loyers.pdf">Situation PDF</a></span>
   </summary>
-  {% if x.orphelins %}
-  <div class="orphelins">
-    {% for e in x.orphelins %}<p class="petit"><span class="pastille a_traiter">Sans bail</span> {{ e.titre }} — {{ e.detail }}
-      {% if e.customer_id %}<a class="fort" href="/dossiers/{{ e.dossier }}/baux/nouveau?customer_id={{ e.customer_id }}&amp;abonnement={{ e.abonnement_id }}">Créer le bail à partir de cet abonnement</a>{% endif %}</p>{% endfor %}
-  </div>
-  {% endif %}
-  {% if x.lignes %}
-  <div class="defile"><table>
-    <thead><tr><th>Bail</th><th>Locataire et local</th><th class="num">Loyer en vigueur</th><th>{{ 'Réindexation de la période' if debut or fin else 'Prochaine réindexation' }}</th><th>Abonnement Pennylane</th><th>État</th><th>Actions</th></tr></thead>
-    <tbody>
-    {% for l in x.lignes %}{% set sit = l.sit %}{% set b = sit.bail %}
-    <tr>
-      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a></td>
-      <td>{{ b.locataire }}<div class="discret petit">{{ b.local }}</div></td>
-      <td class="num">{{ b.loyer_attendu_annuel | eur2 }}<div class="discret petit">par an HT · {{ (b.loyer_attendu_annuel / l.n) | eur2 }} par {{ {'Mensuelle': 'mois', 'Trimestrielle': 'trimestre', 'Semestrielle': 'semestre', 'Annuelle': 'an'}.get(b.periodicite, 'échéance') }}</div></td>
-      <td class="petit">{% if l.r %}{% set r = l.r %}<span class="fort">{{ r.date | date_fr }}</span> · {{ r.indice }}
-          <div class="{{ 'negatif' if r.jours < 0 and not r.publie }}">{{ 'dans ' ~ r.jours ~ ' j' if r.jours >= 0 else 'il y a ' ~ (-r.jours) ~ ' j' }}</div>
-          <div>{% if r.gel %}<span class="pastille info">Gel décidé</span>{% elif r.publie %}<span class="pastille ok">Indice publié</span> {{ r.apres | eur2 }}{% if r.variation is not none %} <span class="discret">({{ '%+.2f' | format(r.variation * 100) | replace('.', ',') }} %)</span>{% endif %}{% else %}<span class="pastille {{ 'bloquant' if r.jours < 0 else 'neutre' }}">Indice attendu</span>{% endif %}</div>
-          {% if r.courrier_le %}<div class="discret">courrier envoyé le {{ r.courrier_le | date_fr }}</div>{% elif r.courrier and (r.publie or r.gel) %}<div><a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">Courrier PDF</a></div>{% endif %}
-        {% elif b.date_prochaine_revision %}{{ b.date_prochaine_revision | date_fr }}{% else %}<span class="discret">—</span>{% endif %}</td>
-      <td class="petit">{% if sit.courant %}n° {{ sit.courant.id }} · {{ sit.courant.montant_ht | eur2 }}<div class="discret">{{ 'jusqu’au ' ~ (sit.courant.fin | date_fr) if sit.courant.fin else 'sans terme' }}</div>{% else %}<span class="negatif">aucun en cours</span>{% endif %}
-        {% if sit.suivant %}<div><span class="pastille ok">Suivant créé</span> au {{ sit.suivant.debut | date_fr }}</div>{% elif l.r and l.r.publie and not l.r.gel and l.r.jours >= 0 %}<div><a href="/baux/{{ b.id }}/abonnement">Abonnement suivant à créer</a></div>{% endif %}</td>
-      <td>{{ E.pastille(sit.gravite) }}{% for e in sit.ecarts if e.gravite != 'info' %}<div class="discret petit">{{ e.titre }}</div>{% endfor %}</td>
-      <td class="petit actions-bail"><a href="/baux/{{ b.id }}">Voir</a> · <a href="/baux/{{ b.id }}/modifier">Modifier</a>{% if sit.proposition and not sit.suivant %} · <a href="/baux/{{ b.id }}/abonnement">Abonnement</a>{% endif %}{% if sit.rappel and sit.rappel.echeances and not sit.rappel_facture %} · <a href="/baux/{{ b.id }}/rappel">Rappel</a>{% endif %}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-  {% else %}<p class="discret" style="margin: 0">Aucun bail. <a href="/dossiers/{{ a.dossier.code }}/baux/nouveau">Créer le premier bail</a>.</p>{% endif %}
+  {{ B.tableau(x, debut, fin) }}
 </details>
 {% else %}
 <div class="carte"><p class="discret" style="margin: 0">Aucun bail ne correspond{% if params %} : <a href="/">tout afficher</a>{% endif %}.</p></div>

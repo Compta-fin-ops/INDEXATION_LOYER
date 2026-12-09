@@ -54,10 +54,28 @@
   </div>
 </div>
 <div class="carte">
-  <h2>Pennylane et notes</h2>
+  <h2>Facturation dans Pennylane, et notes</h2>
   <div class="formulaire">
-    <label>Identifiant du client Pennylane<input name="customer_id" value="{{ b.customer_id if b.customer_id is not none else '' }}" inputmode="numeric"><span class="aide">Sert à rattacher les abonnements et les factures du locataire.</span></label>
-    <label>Identifiant de l'abonnement<input name="subscription_id" value="{{ b.subscription_id if b.subscription_id is not none else '' }}" inputmode="numeric"><span class="aide">Seulement si un même client porte plusieurs baux.</span></label>
+    {% set courant = b.customer_id | string if b.customer_id is defined and b.customer_id is not none else '' %}
+    {% if clients %}
+    <label class="large">Client Pennylane<select name="customer_id">
+        <option value="">— à rattacher plus tard —</option>
+        {% if courant and courant not in clients | map(attribute='id') | map('string') | list %}<option value="{{ courant }}" selected>n° {{ courant }} · absent de la liste Pennylane</option>{% endif %}
+        {% for c in clients %}<option value="{{ c.id }}"{{ ' selected' if courant == c.id | string }}>{{ c.libelle }}{% if c.baux and courant != c.id | string %} · déjà sur {{ c.baux | map(attribute='code') | join(', ') }}{% endif %}</option>{% endfor %}
+      </select><span class="aide">Le client que Pennylane facture pour ce bail. C'est lui qui relie le bail à son abonnement et à ses factures.</span></label>
+    {% else %}
+    <label>Identifiant du client Pennylane<input name="customer_id" value="{{ courant }}" inputmode="numeric"><span class="aide">Aucun client lu dans Pennylane pour cette société : après « Actualiser », ce champ devient une liste de noms.</span></label>
+    {% endif %}
+    {% set abo_courant = b.subscription_id | string if b.subscription_id is defined and b.subscription_id is not none else '' %}
+    {% if abonnements %}
+    <label class="large">Abonnement Pennylane<select name="subscription_id">
+        <option value="">— automatique : l'abonnement de ce client —</option>
+        {% if abo_courant and abo_courant not in abonnements | map(attribute='id') | map('string') | list %}<option value="{{ abo_courant }}" selected>n° {{ abo_courant }} · absent de la dernière lecture</option>{% endif %}
+        {% for a in abonnements %}<option value="{{ a.id }}"{{ ' selected' if abo_courant == a.id | string }}>{{ noms_clients.get(a.customer_id) or 'client n° ' ~ a.customer_id }} · n° {{ a.id }} · {{ a.label }} · {{ a.montant_ht | eur2 }} · {{ STATUTS.get(a.statut, a.statut) }}</option>{% endfor %}
+      </select><span class="aide">À ne choisir que si un même client porte plusieurs baux : sinon la console prend d'elle-même l'abonnement du client.</span></label>
+    {% else %}
+    <label>Identifiant de l'abonnement<input name="subscription_id" value="{{ abo_courant }}" inputmode="numeric"><span class="aide">Seulement si un même client porte plusieurs baux.</span></label>
+    {% endif %}
     <label class="large">Notes<textarea name="notes" rows="3">{{ b.notes or '' }}</textarea></label>
   </div>
   <p class="actions"><button class="principal" type="submit">Enregistrer le bail</button> <a class="bouton" href="{{ '/baux/' ~ bail_id if bail_id else '/dossiers/' ~ dossier.code }}">Annuler</a></p>

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Import en lot · Console des loyers{% endblock %}
 {% block contenu %}
-<div class="fil"><a href="/">Baux</a> / {% if imp %}<a href="/import">Import en lot</a> / {{ imp.nom_fichier }}{% else %}Import en lot{% endif %}</div>
+<div class="fil"><a href="/reglages">Réglages</a> / {% if imp %}<a href="/import">Import en lot</a> / {{ imp.nom_fichier }}{% else %}Import en lot{% endif %}</div>
 <h1>Importer des sociétés et des baux</h1>
 <p class="sous-titre">Un fichier Excel ou CSV, une ligne par bail. L'import ne fait que créer : rien de ce qui existe n'est modifié.</p>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}

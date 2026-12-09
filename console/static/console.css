@@ -152,3 +152,12 @@ details.societe > .orphelins { padding: 0 18px 6px; }
 details.societe > .orphelins p { margin: 0 0 8px; }
 .formulaire label.case, label.case { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; font-weight: 400; color: inherit; }
 .formulaire label.case input, label.case input { width: auto; flex: none; margin-top: 3px; }
+nav.onglets { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--trait); margin: 0 0 18px; }
+nav.onglets a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--discret); font-weight: 600; font-size: 14px; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; }
+nav.onglets a:hover { text-decoration: none; color: var(--texte, inherit); }
+nav.onglets a.actif { background: var(--carte); border-color: var(--trait); color: var(--marque); }
+.titre-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.titre-actions h2 { margin: 0; }
+ol.etapes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+ol.etapes li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 12px; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); }
+ol.etapes li .bouton { white-space: nowrap; }

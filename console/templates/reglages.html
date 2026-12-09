@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block titre %}Réglages · Console des loyers{% endblock %}
+{% block contenu %}
+<h1>Réglages</h1>
+<p class="sous-titre">Ce qui ne sert pas tous les jours : les sociétés et leur connexion à Pennylane, l'import, les indices, les comptes.</p>
+<div class="carte">
+  <div class="titre-actions"><h2>Sociétés</h2><span><a class="bouton" href="/nouveau-dossier">Nouvelle société</a> <a class="bouton" href="/import">Importer sociétés et baux (Excel, CSV)</a></span></div>
+  <div class="defile"><table>
+    <thead><tr><th>Société</th><th class="num">Baux</th><th>Lecture de Pennylane</th><th>Écriture dans Pennylane</th><th></th></tr></thead>
+    <tbody>
+    {% for d in societes %}{% set col = collectes.get(d.code) %}
+    <tr>
+      <td><a class="fort" href="/dossiers/{{ d.code }}">{{ d.nom }}</a><div class="discret petit">{{ d.code }}</div></td>
+      <td class="num">{{ d.baux }}</td>
+      <td class="petit">{% if d.lecture %}<span class="pastille ok">Jeton déposé</span>{% if col and col.message %}<div class="negatif">dernière lecture en échec</div>{% elif col %}<div class="discret">lu le {{ col.horodatage[:10] | date_fr }}</div>{% else %}<div class="discret">jamais lu : cliquer sur « Actualiser »</div>{% endif %}{% else %}<span class="pastille neutre">Pas de jeton</span>{% endif %}</td>
+      <td class="petit">{% if d.ecriture %}<span class="pastille a_traiter">Jeton d'écriture déposé</span>{% else %}<span class="pastille neutre">Lecture seule</span>{% endif %}{% if d.sandbox_confirme %}<div class="discret">environnement de test Pennylane</div>{% endif %}</td>
+      <td class="petit">{% if d.source_referentiel != 'portefeuille fictif' %}<a href="/dossiers/{{ d.code }}/pennylane">Connexion Pennylane</a> · {% endif %}<a href="/dossiers/{{ d.code }}/clients">Clients</a> · <a href="/dossiers/{{ d.code }}/modifier">Modifier</a></td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="discret">Aucune société. <a href="/nouveau-dossier">Créer la première</a>, ou <a href="/import">importer un fichier</a>.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="deux">
+  <div class="carte"><h2>Indices INSEE</h2><p style="margin: 0">Les séries ILC, ILAT, ICC et IRL relevées, et les réindexations qui attendent un indice. <a class="fort" href="/indices">Voir les indices</a></p></div>
+  <div class="carte"><h2>Comptes</h2><p style="margin: 0"><a class="fort" href="/compte">Mon compte et mon mot de passe</a>{% if utilisateur.role == 'administrateur' %} · <a class="fort" href="/utilisateurs">Comptes des utilisateurs</a>{% endif %}</p></div>
+</div>
+{% endblock %}

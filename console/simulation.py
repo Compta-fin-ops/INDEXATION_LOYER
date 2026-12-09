@@ -36,6 +36,9 @@ class ClientSimule:
     def factures(self, dossier: str) -> list[dict]:
         return [normaliser_facture(f) for f in self.donnees.get(dossier, {}).get("factures", [])]
 
+    def clients(self, dossier: str, maximum: int = 300) -> tuple[list[dict], bool]:
+        return list(self.donnees.get(dossier, {}).get("clients", [])), False
+
 
 def _anniversaires(effet: date, aujourdhui: date) -> tuple[date, date]:
     """(dernière date anniversaire échue, prochaine)."""
@@ -154,7 +157,10 @@ def generer(aujourdhui: date, graine: int = 2026) -> tuple[list[dict], dict[str,
                          "prev_occurrence": None, "recurring_rule": {"rule_type": "monthly", "interval": 1},
                          "customer_invoice_data": {"currency_amount_before_tax": "95.00"}})
         baux_par_dossier[code] = baux
-        donnees[code] = {"abonnements": abos, "factures": facts}
+        noms = {x["customer_id"]: x["locataire"] for x in baux if x.get("customer_id") is not None}
+        vus = {a["customer"]["id"] for a in abos} | set(noms)
+        donnees[code] = {"abonnements": abos, "factures": facts,
+                         "clients": [{"id": i, "nom": noms.get(i, "Parking Dupré"), "courriel": "", "immatriculation": ""} for i in sorted(vus)]}
     return dossiers, baux_par_dossier, ClientSimule(donnees)
 
 

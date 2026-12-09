@@ -228,7 +228,7 @@ def test_page_des_baux_par_societe_filtres_et_recherche(tmp_path):
     nb = db.connecter(chemin).execute("SELECT COUNT(*) FROM baux").fetchone()[0]
     assert f"{nb} bail/baux affiché(s)" in page and page.count('<details class="carte societe"') == 10
     assert '<details class="carte societe" open' not in page                  # repliées par défaut
-    assert "Modifier la société" in page and "/baux/1/modifier" in page and c.get("/").text.count('<details class="carte societe"') == 10
+    assert "Ouvrir la société" in page and "Clients Pennylane" in page and "/baux/1/modifier" in page and c.get("/").text.count('<details class="carte societe"') == 10
     corriger = c.get("/baux?filtre=corriger").text
     compte = int(page.split('À corriger</div><div class="valeur">')[1].split("<")[0])
     assert compte > 0 and f"{compte} bail/baux affiché(s)" in corriger and '<details class="carte societe" open' in corriger
@@ -320,3 +320,30 @@ def test_releve_et_courrier_de_regularisation(tmp_path):
     assert r.status_code == 200 and r.content.startswith(b"%PDF") and "regularisation" in r.headers["content-disposition"]
     assert c.get(f"/baux/{bail_id}/releve.pdf?depuis=n-importe").status_code == 400
     assert c.get(f"/baux/{bail_id}/releve.pdf?depuis=2030-01-01").status_code == 404
+
+
+def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
+    """Trois niveaux : accueil, société à onglets, bail. Les réglages regroupent ce qui ne sert pas tous les jours."""
+    chemin = tmp_path / "demo.sqlite"
+    simulation.charger_demo(db.connecter(chemin), AUJ)
+    c = client_connecte(creer_app(chemin, AUJ), chemin)
+    accueil = c.get("/").text
+    for lien in ('href="/courriers"', 'href="/creations"', 'href="/envois"', 'href="/reglages"'):
+        assert lien in accueil
+    assert 'href="/indices"' not in accueil.split("</nav>")[0]                 # les indices sont rangés dans les réglages
+    societe = c.get("/dossiers/MOULIN").text
+    assert '<nav class="onglets">' in societe and "/dossiers/MOULIN/clients" in societe and "Loyers facturés" not in societe
+    assert "Sans bail</span>" in societe and "Nouveau bail" in societe and "Situation des loyers à ce jour" in societe
+    assert "Connexion Pennylane" not in societe                                # société fictive : pas de connexion
+    clients = c.get("/dossiers/MOULIN/clients").text
+    assert "Rattacher chaque bail à son client Pennylane" in clients and "Parking Dupré" in clients
+    assert "pré-rempli d'après son abonnement" in clients.replace("&#39;", "'")
+    reglages = c.get("/reglages").text
+    assert "Importer sociétés et baux" in reglages and 'href="/indices"' in reglages and "SCI du Parc" in reglages
+    assert c.get("/indices").status_code == 200 and "Réglages</a> / Indices" in c.get("/indices").text
+    # fiche du bail : ce qu'il y a à faire d'abord, le client par son nom
+    cible = next(e for e in c.get("/api/ecarts?gravite=bloquant").json() if e["type"] == "REVISION_NON_REPERCUTEE")
+    fiche = c.get(f"/baux/{cible['bail_id']}").text
+    assert "À faire sur ce bail" in fiche and "Préparer l'abonnement" in fiche.replace("&#39;", "'") and "Préparer le rappel" in fiche
+    assert fiche.index("À faire sur ce bail") < fiche.index("Loyer attendu") < fiche.index('id="factures"') < fiche.index("Pièces jointes")
+    assert "Corps exact de la requête" in fiche and cible["locataire"] in fiche

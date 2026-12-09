@@ -126,6 +126,14 @@ CREATE TABLE IF NOT EXISTS factures (
     reference TEXT DEFAULT '',               -- external_reference : « console-… » pour une facture créée par la console
     PRIMARY KEY (dossier, id)
 );
+CREATE TABLE IF NOT EXISTS clients_pennylane (     -- clients du dossier lus dans Pennylane, pour choisir un client par son nom
+    id INTEGER NOT NULL,
+    dossier TEXT NOT NULL REFERENCES dossiers(code) ON DELETE CASCADE,
+    nom TEXT DEFAULT '',
+    courriel TEXT DEFAULT '',
+    immatriculation TEXT DEFAULT '',
+    PRIMARY KEY (dossier, id)
+);
 CREATE TABLE IF NOT EXISTS synchros (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     horodatage TEXT NOT NULL,
@@ -237,7 +245,7 @@ def vider(cx: sqlite3.Connection) -> None:
     if reels:
         raise RuntimeError(f"La base contient {reels} dossier(s) réel(s) : elle ne peut pas être vidée. "
                            "Charger la démonstration dans une autre base, avec l'option --base.")
-    for table in ("factures", "abonnements", "decisions", "pieces", "baux", "synchros", "dossiers"):
+    for table in ("factures", "abonnements", "clients_pennylane", "decisions", "pieces", "baux", "synchros", "dossiers"):
         cx.execute(f"DELETE FROM {table}")
     cx.commit()
 

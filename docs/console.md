@@ -119,6 +119,38 @@ La base est désormais la source de vérité. `python -m console sauvegarder` en
 `data/sauvegardes`. Les pièces jointes sont des fichiers à part, dans le dossier `pieces` à côté de la base :
 les deux sont à sauvegarder, et aucun n'est versionné.
 
+## Se repérer dans la console
+
+Trois niveaux, toujours les mêmes.
+
+| Niveau | Ce qu'on y trouve |
+|---|---|
+| Accueil « Baux » | Tous les baux, par société, avec les filtres |
+| Société, à onglets | « Baux » (le même tableau, pour elle seule, les éditions, « Nouveau bail »), « Clients Pennylane » (rattachement), « Connexion Pennylane » (jetons, test, environnement de test), « Société » (coordonnées) |
+| Bail | « À faire sur ce bail » en tête, puis loyer attendu et facturation, écarts, abonnement proposé, révisions, factures, pièces et historique |
+
+Le menu du haut : « Baux », « Courriers en lot », « Créations en lot », « Journal », « Réglages ». Les réglages
+regroupent ce qui ne sert pas tous les jours : liste des sociétés avec l'état de leur connexion, nouvelle
+société, import, indices INSEE, comptes.
+
+### Rattacher les baux à leurs clients Pennylane
+
+À chaque « Actualiser », la console relit la liste des clients de la société dans Pennylane et la conserve. Le
+client d'un bail se choisit alors par son nom, jamais par son numéro :
+
+- dans le formulaire du bail, liste « Client Pennylane » ; la liste « Abonnement Pennylane » ne sert que si un
+  même client porte plusieurs baux ;
+- dans l'onglet « Clients Pennylane » de la société, tous les baux d'un coup : chaque bail a sa liste, la
+  console présélectionne le client dont le nom ressemble à celui du locataire (« Suggestion », à confirmer en
+  enregistrant). Rien n'est rattaché sans cet enregistrement, et chaque changement est tracé à l'historique.
+
+Le même onglet liste les clients Pennylane sans bail, avec « Créer le bail » : le formulaire reprend le nom du
+client et, s'il a un abonnement actif, la périodicité, le loyer et les charges ventilés d'après ses lignes.
+
+Un client dont le nom n'a pas pu être lu (droit de lecture des clients absent du jeton) reste proposé sous le
+libellé de son abonnement. Le format de la liste des clients renvoyée par Pennylane n'a pas été vérifié sur une
+réponse réelle : la lecture du nom est tolérante.
+
 ## La page d'accueil : les baux par société
 
 La console s'ouvre sur la liste de tous les baux, regroupés par société. Chaque société se déplie d'un clic,
@@ -134,8 +166,9 @@ réindexations à piloter.
 
 Les filtres se combinent, et les tuiles conservent les autres. Pour chaque bail, la colonne de réindexation
 donne la date, l'indice attendu, s'il est publié, le nouveau loyer et la variation, le courrier (à éditer ou
-envoyé le) et l'abonnement suivant (créé, ou à créer). Chaque société porte ses liens (fiche, modifier la
-société, nouveau bail, situation PDF), chaque bail les siens (voir, modifier, abonnement, rappel).
+envoyé le) et l'abonnement suivant (créé, ou à créer). Chaque société porte ses liens (ouvrir la société,
+clients Pennylane, nouveau bail, situation PDF), chaque bail les siens (voir, modifier, abonnement, rappel).
+Un bail sans client Pennylane le signale par un lien « Client Pennylane à rattacher ».
 
 Une réindexation passe par quatre états : « attendre l'indice », « indice attendu » si la date est dépassée,
 « à préparer » dès que l'indice est publié ou qu'un gel est décidé, « prête » quand le courrier est daté comme
@@ -188,7 +221,7 @@ Sur Windows, sans ligne de commande : double-clic sur `lancer_console.bat`, voir
 
 ## Raccorder un dossier à Pennylane
 
-Page du dossier, bouton « Raccordement Pennylane ».
+Société, onglet « Connexion Pennylane ».
 
 1. **Déposer le jeton de lecture** : un administrateur le colle une fois dans la page. Il est rangé dans le coffre
    du système (sous Windows, le Gestionnaire d'identification), protégé par la session de l'utilisateur. Il
@@ -212,7 +245,7 @@ dans la **base de test** de la console un dossier `SANDBOX` et y déposer ce jet
 python -m console --base data/cabinet.sqlite serve
 
 # 2. jetons : un jeton API Entreprise v2 par dossier, en lecture seule, déposé depuis la page
-#    « Raccordement Pennylane » du dossier (ou, sur un serveur : export PENNYLANE_TOKEN_HALLES=…)
+#    « Connexion Pennylane » de la société (ou, sur un serveur : export PENNYLANE_TOKEN_HALLES=…)
 
 # 3. collecte
 python -m console --base data/cabinet.sqlite synchroniser
@@ -340,7 +373,7 @@ Règle de construction : **ne rien faire qui puisse mettre des données en dange
 | Verrou | Effet |
 |---|---|
 | Aucun code de modification, d'arrêt ni de suppression | La console ne sait que créer un abonnement nouveau. Les données existantes de Pennylane ne sont jamais touchées. Un test vérifie qu'aucun verbe PUT, PATCH ou DELETE n'existe dans le code. |
-| Écriture désactivée par défaut, dossier par dossier | Sans jeton d'écriture, un dossier reste en lecture seule. Un administrateur dépose ce jeton depuis la page « Raccordement Pennylane » de la société, en cochant l'autorisation ; il va au coffre du système, jamais dans la base. |
+| Écriture désactivée par défaut, dossier par dossier | Sans jeton d'écriture, un dossier reste en lecture seule. Un administrateur dépose ce jeton dans l'onglet « Connexion Pennylane » de la société, en cochant l'autorisation ; il va au coffre du système, jamais dans la base. |
 | Jeton d'écriture distinct et vérifié | Il doit différer du jeton de lecture, porter le droit d'écriture des abonnements ou des factures clients, et ouvrir la même société Pennylane (comparaison de l'identifiant de société renvoyé par la route d'identité). Sinon il est refusé et retiré du coffre. La même comparaison est refaite avant chaque création, au plus toutes les dix minutes. |
 | Base de test : Sandbox seulement | Depuis une base de test, une création n'est réelle que pour un dossier qu'un administrateur a déclaré environnement de test Pennylane, déclaration acceptée seulement si Pennylane le confirme (société immatriculée « sandbox-… » ou nommée « Sandbox… »), et revérifiée avant chaque création. Tout le reste est simulé. |
 | Factures toujours en brouillon | Le mode `awaiting_validation` est imposé dans le code, réglable nulle part. Un corps portant un autre mode est refusé. |
@@ -371,7 +404,7 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
 
 1. Dans la Sandbox Pennylane, créer un second jeton, droits « billing_subscriptions » et « customer_invoices » en
    écriture, rien d'autre.
-2. Console de test, société de la Sandbox, page « Raccordement Pennylane » : déposer ce jeton d'écriture, puis
+2. Console de test, société de la Sandbox, onglet « Connexion Pennylane » : déposer ce jeton d'écriture, puis
    « Vérifier et déclarer » l'environnement de test.
 3. Actualiser, puis créer un abonnement sur un bail d'essai et contrôler dans Pennylane le statut de
    l'abonnement créé, le montant retenu et les factures générées.

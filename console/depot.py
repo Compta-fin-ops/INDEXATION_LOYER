@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -133,12 +135,70 @@ def synchroniser(cx: sqlite3.Connection, client: Client, codes: list[str] | None
                           VALUES (:id, :dossier, :customer_id, :subscription_id, :numero, :libelle, :date,
                           :echeance, :montant_ht, :montant_ttc, :restant_du, :statut, :reference)""",
                        [{"reference": "", **f, "dossier": code} for f in facts])
+        enregistrer_clients(cx, client, code)
         cx.execute("UPDATE dossiers SET derniere_synchro=? WHERE code=?", (horodatage, code))
         cx.execute("INSERT INTO synchros (horodatage, dossier, source, abonnements, factures) VALUES (?,?,?,?,?)",
                    (horodatage, code, source, len(abos), len(facts)))
         cx.commit()
         bilan.append({"dossier": code, "ok": True, "abonnements": len(abos), "factures": len(facts)})
     return bilan
+
+
+def enregistrer_clients(cx: sqlite3.Connection, client, code: str) -> str:
+    """Remplace la liste des clients Pennylane du dossier. Une lecture en échec (droit manquant sur le jeton, par
+    exemple) laisse la liste précédente en place et ne fait pas échouer la collecte. Retourne le motif d'échec, ou ''."""
+    lire = getattr(client, "clients", None)
+    if lire is None:
+        return "source sans liste de clients"
+    try:
+        clients, _ = lire(code)
+    except Exception as exc:
+        log.warning("Clients du dossier %s illisibles : %s", code, exc)
+        return str(exc)
+    cx.execute("DELETE FROM clients_pennylane WHERE dossier=?", (code,))
+    cx.executemany("INSERT OR REPLACE INTO clients_pennylane (id, dossier, nom, courriel, immatriculation) VALUES (?,?,?,?,?)",
+                   [(c["id"], code, c.get("nom") or "", c.get("courriel") or "", c.get("immatriculation") or "")
+                    for c in clients if c.get("id") is not None])
+    return ""
+
+
+def clients_du_dossier(cx: sqlite3.Connection, code: str) -> list[dict]:
+    """Clients Pennylane connus pour ce dossier : ceux de la liste lue, complétés de ceux que seuls les abonnements
+    font connaître (leur nom est alors le libellé de l'abonnement). Chaque client porte ses abonnements et ses baux."""
+    clients = {r["id"]: {**dict(r), "nomme": True} for r in cx.execute("SELECT * FROM clients_pennylane WHERE dossier=?", (code,))}
+    for a in cx.execute("SELECT * FROM abonnements WHERE dossier=? AND customer_id IS NOT NULL ORDER BY debut", (code,)):
+        c = clients.setdefault(a["customer_id"], {"id": a["customer_id"], "dossier": code, "nom": "", "courriel": "",
+                                                  "immatriculation": "", "nomme": False})
+        c.setdefault("abonnements", []).append(dict(a))
+        if not c["nomme"]:
+            c["nom"] = f"Client de l'abonnement « {a['label']} »" if a["label"] else ""
+    for b in cx.execute("SELECT id, code, locataire, customer_id FROM baux WHERE dossier=? AND customer_id IS NOT NULL ORDER BY code", (code,)):
+        if b["customer_id"] in clients:
+            clients[b["customer_id"]].setdefault("baux", []).append(dict(b))
+    for c in clients.values():
+        c.setdefault("abonnements", [])
+        c.setdefault("baux", [])
+        c["libelle"] = (c["nom"] or "Client sans nom") + f" · n° {c['id']}"
+    return sorted(clients.values(), key=lambda c: (not c["nomme"], (c["nom"] or "").lower(), c["id"]))
+
+
+_MOTS_VIDES = {"SARL", "SAS", "SASU", "SCI", "EURL", "SA", "SELARL", "SNC", "SCP", "SCM", "STE", "SOCIETE", "ETS", "LES", "DES", "DU",
+               "DE", "LA", "LE", "ET", "CLIENT", "ABONNEMENT"}
+
+
+def _mots(texte: str) -> set[str]:
+    sans = unicodedata.normalize("NFKD", texte or "").encode("ascii", "ignore").decode("ascii").upper()
+    return {m for m in re.split(r"[^A-Z0-9]+", sans) if len(m) >= 3 and m not in _MOTS_VIDES}
+
+
+def suggerer_client(locataire: str, clients: list[dict]) -> int | None:
+    """Client Pennylane dont le nom partage le plus de mots avec le locataire, s'il n'y en a qu'un. Simple suggestion,
+    toujours présentée comme telle : rien n'est rattaché sans validation."""
+    mots = _mots(locataire)
+    scores = sorted(((len(mots & _mots(c.get("nom") or "")), c["id"]) for c in clients if c.get("nomme")), reverse=True)
+    if not scores or scores[0][0] == 0 or (len(scores) > 1 and scores[1][0] == scores[0][0]):
+        return None
+    return scores[0][1]
 
 
 def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | None = None,

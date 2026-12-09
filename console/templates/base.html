@@ -11,11 +11,11 @@
 <header class="entete"><div class="entete-int">
   <a class="marque" href="/">Console des loyers{% if environnement == 'test' %} <span class="pastille test">TEST</span>{% endif %}</a>
   {% if utilisateur %}<nav>
-    <a href="/" class="{{ 'actif' if page in ('baux', 'bord') }}">Baux</a>
-    <a href="/indices" class="{{ 'actif' if page == 'indices' }}">Indices</a>
+    <a href="/" class="{{ 'actif' if page == 'baux' }}">Baux</a>
+    <a href="/courriers" class="{{ 'actif' if page == 'courriers' }}">Courriers en lot</a>
     <a href="/creations" class="{{ 'actif' if page == 'creations' }}">Créations en lot</a>
-    <a href="/envois" class="{{ 'actif' if page == 'envois' }}">Journal des envois</a>
-    {% if utilisateur.role == 'administrateur' %}<a href="/utilisateurs" class="{{ 'actif' if page == 'utilisateurs' }}">Comptes</a>{% endif %}
+    <a href="/envois" class="{{ 'actif' if page == 'envois' }}">Journal</a>
+    <a href="/reglages" class="{{ 'actif' if page in ('reglages', 'indices', 'utilisateurs', 'import') }}">Réglages</a>
   </nav>
   <div class="entete-droite">
     <span>Situation au {{ aujourdhui | date_fr }}{% if derniere_synchro %} · collecte du {{ derniere_synchro[:10] | date_fr }} à {{ derniere_synchro[11:16] }}{% endif %}</span>

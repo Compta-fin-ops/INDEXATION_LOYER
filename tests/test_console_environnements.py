@@ -231,7 +231,7 @@ def test_sans_coffre_la_console_le_dit(production, monkeypatch):
 
 
 def test_lister_les_clients_pennylane(production, monkeypatch):
-    """Lecture seule : retrouver l'identifiant du client à porter sur le bail, et voir les baux déjà rattachés."""
+    """Lecture seule : la liste des clients Pennylane est relue et enregistrée ; les baux s'y rattachent par le nom."""
     import io
     import urllib.error
     from console import pennylane_api
@@ -248,9 +248,25 @@ def test_lister_les_clients_pennylane(production, monkeypatch):
     monkeypatch.setattr(pennylane_api.urllib.request, "urlopen", faux)
     page = c.post("/dossiers/HALLES/clients-pennylane").text
     assert appels == [("GET", "https://app.pennylane.com/api/external/v2/customers?limit=100")]
-    assert "Locataire SARL" in page and "compta@locataire.fr" in page and "Anne Durand" in page and "(sans nom)" in page
-    assert 'href="/baux/1">B01</a>' in page                                    # le bail B01 porte déjà le client 77
-    assert "jeton-de-test" not in page
+    assert "Liste des clients relue" in page and "Anne Durand" in page and "compta@locataire.fr" not in page
+    assert '<option value="77" selected>Locataire SARL · n° 77</option>' in page     # le bail B01 porte déjà le client 77
+    assert "Clients Pennylane sans bail dans la console : 2" in page and "(sans nom)" in page
+    assert "/dossiers/HALLES/baux/nouveau?customer_id=78" in page and "jeton-de-test" not in page
+    # le formulaire de bail propose les clients par leur nom ; un bail créé depuis un client reprend ce nom
+    form = c.get("/dossiers/HALLES/baux/nouveau?customer_id=78").text
+    assert '<select name="customer_id">' in form and '<option value="78" selected>Anne Durand · n° 78</option>' in form
+    assert 'name="locataire" value="Anne Durand"' in form
+    # rattachement en liste : un second bail, sans client, se rattache par son nom
+    c.post("/dossiers/HALLES/baux", data={**BAIL, "code": "B02", "locataire": "Mme Anne DURAND", "customer_id": ""})
+    page = c.get("/dossiers/HALLES/clients").text
+    assert "Suggestion</span>" in page and '<option value="78" selected>' in page
+    assert c.post("/dossiers/HALLES/clients", data={"bail_2": "999"}).status_code == 400          # client inconnu de la société
+    r = c.post("/dossiers/HALLES/clients", data={"bail_1": "77", "bail_2": "78"})
+    assert "1 bail/baux rattaché(s) ou modifié(s)" in r.text
+    cx = db.connecter(prod)
+    assert cx.execute("SELECT customer_id FROM baux WHERE code='B02'").fetchone()[0] == 78
+    assert "Client Pennylane : — → Anne Durand · n° 78" in cx.execute("SELECT detail FROM historique ORDER BY id DESC").fetchone()[0]
+    assert "Anne Durand" in c.get("/baux/2").text and "Clients Pennylane sans bail dans la console : 1" in r.text
 
     def refuse(req, timeout=60):
         raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"{}"))
@@ -265,7 +281,7 @@ def test_resultat_de_la_lecture_de_pennylane_visible(production, monkeypatch):
     import urllib.error
     from console import pennylane_api
     prod, c, _ = production
-    assert "tant qu'aucun jeton" in c.get("/dossiers/HALLES").text.replace("&#39;", "'")
+    assert "Pennylane n'est pas encore lu pour cette société" in c.get("/dossiers/HALLES").text.replace("&#39;", "'")
     # sans jeton, « Actualiser » ne lit rien et ne signale aucun échec : le dossier n'est pas raccordé, voilà tout
     monkeypatch.delenv("PENNYLANE_TOKEN_HALLES", raising=False)
     monkeypatch.setattr(pennylane_api.urllib.request, "urlopen", lambda *a, **k: pytest.fail("appel sans jeton"))
@@ -306,11 +322,15 @@ def test_resultat_de_la_lecture_de_pennylane_visible(production, monkeypatch):
     lien = "/dossiers/HALLES/baux/nouveau?customer_id=4321&amp;abonnement=19875901440"
     assert lien in page
     formulaire = c.get(lien.replace("&amp;", "&")).text
-    assert 'name="customer_id" value="4321"' in formulaire and "Facture SOCOBAT" in formulaire and "480,00" in formulaire
+    assert '<option value="4321" selected>' in formulaire and "Facture SOCOBAT" in formulaire and "480,00" in formulaire
+    # ce client n'est connu que par son abonnement : il apparaît tout de même dans l'onglet « Clients Pennylane »
+    clients = c.get("/dossiers/HALLES/clients").text
+    assert "Client de l&#39;abonnement « Facture SOCOBAT »" in clients and "connu(s) seulement par leur abonnement" in clients
     assert '<option value="Trimestrielle" selected>' in formulaire
     # un jeton retiré depuis : l'ancien échec ou succès ne s'affiche plus comme un état courant
     monkeypatch.delenv("PENNYLANE_TOKEN_HALLES")
-    assert "Dernière lecture de Pennylane" not in c.get("/dossiers/HALLES").text
+    page = c.get("/dossiers/HALLES").text
+    assert "Dernière lecture de Pennylane" not in page and "Pennylane lu le" not in page
 
 
 def test_jeton_d_ecriture_verifie_et_ecriture_en_sandbox_depuis_la_base_de_test(production, monkeypatch, coffre):

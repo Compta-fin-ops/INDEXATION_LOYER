@@ -63,7 +63,7 @@ def controle_jeton(dossier: dict) -> Controle:
     return Controle("Jeton d'écriture déposé pour ce dossier", present,
                     "Déposé par un administrateur, distinct du jeton de lecture." if present else
                     "Aucun jeton d'écriture : la console reste en lecture seule pour ce dossier. Un administrateur le dépose depuis "
-                    "la page « Raccordement Pennylane » de la société." if variable else "Dossier sans nom de jeton.")
+                    "l'onglet « Connexion Pennylane » de la société." if variable else "Dossier sans nom de jeton.")
 
 
 def variable_jeton_ecriture(variable_lecture: str) -> str:

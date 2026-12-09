@@ -1,0 +1,56 @@
+{% extends "base.html" %}{% import "_societe.html" as S with context %}
+{% block titre %}Clients Pennylane · {{ d.nom }} · Console des loyers{% endblock %}
+{% block contenu %}
+{{ S.entete(d, onglet, collectes) }}
+{% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% if not clients %}
+<div class="carte"><p style="margin: 0">Aucun client Pennylane connu pour cette société.{% if fictif %}{% elif a_jeton %} Relire la liste :{% else %} Déposer d'abord le jeton de lecture dans l'onglet <a href="/dossiers/{{ d.code }}/pennylane">Connexion Pennylane</a>.{% endif %}</p>
+  {% if a_jeton and not fictif and utilisateur.role != 'lecture' %}<form method="post" action="/dossiers/{{ d.code }}/clients-pennylane" style="margin-top: 10px"><button type="submit">Relire les clients dans Pennylane</button></form>{% endif %}</div>
+{% else %}
+<form method="post" action="/dossiers/{{ d.code }}/clients">
+<div class="carte">
+  <h2>Rattacher chaque bail à son client Pennylane</h2>
+  <p class="discret petit" style="margin: -6px 0 12px">Le client se choisit par son nom. C'est ce lien qui permet à la console de lire l'abonnement et les factures du locataire, puis de créer l'abonnement suivant par duplication.</p>
+  <div class="defile"><table>
+    <thead><tr><th>Bail</th><th>Locataire dans la console</th><th>Client Pennylane</th></tr></thead>
+    <tbody>
+    {% for b in baux %}{% set choisi = b.customer_id if b.customer_id is not none else b.suggestion %}
+    <tr>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a></td>
+      <td>{{ b.locataire }}<div class="discret petit">{{ b.local }}</div></td>
+      <td>{% if utilisateur.role != 'lecture' %}<select name="bail_{{ b.id }}" aria-label="Client Pennylane du bail {{ b.code }}">
+          <option value="">— aucun —</option>
+          {% if b.inconnu %}<option value="{{ b.customer_id }}" selected>n° {{ b.customer_id }} · absent de la liste Pennylane</option>{% endif %}
+          {% for c in clients %}<option value="{{ c.id }}"{{ ' selected' if choisi == c.id }}>{{ c.libelle }}{% if c.baux and c.id != b.customer_id %} · déjà sur {{ c.baux | map(attribute='code') | join(', ') }}{% endif %}</option>{% endfor %}
+        </select>{% else %}{{ (clients | selectattr('id', 'equalto', b.customer_id) | map(attribute='libelle') | first) or '—' }}{% endif %}
+        {% if b.customer_id is none and b.suggestion %}<div class="petit"><span class="pastille a_traiter">Suggestion</span> d'après le nom, à confirmer en enregistrant</div>
+        {% elif b.customer_id is none %}<div class="petit negatif">à rattacher</div>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="3" class="discret">Aucun bail dans cette société. Les créer depuis les clients ci-dessous, ou par « Nouveau bail ».</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if baux and utilisateur.role != 'lecture' %}<p class="actions"><button class="principal" type="submit">Enregistrer les rattachements</button></p>{% endif %}
+</div>
+</form>
+<div class="carte">
+  <h2>Clients Pennylane sans bail dans la console : {{ libres | length }}</h2>
+  {% if libres %}
+  <div class="defile"><table>
+    <thead><tr><th>Client Pennylane</th><th>Abonnements</th><th></th></tr></thead>
+    <tbody>
+    {% for c in libres %}
+    <tr>
+      <td><span class="fort">{{ c.nom or 'Client sans nom' }}</span><div class="discret petit">n° {{ c.id }}{% if c.courriel %} · {{ c.courriel }}{% endif %}</div></td>
+      <td class="petit">{% for a in c.actifs %}<div>n° {{ a.id }} · {{ a.label }} · {{ a.montant_ht | eur2 }} par occurrence · {{ STATUTS.get(a.statut, a.statut) }}</div>{% else %}<span class="discret">aucun abonnement actif</span>{% endfor %}</td>
+      <td class="petit">{% if utilisateur.role != 'lecture' %}<a class="fort" href="/dossiers/{{ d.code }}/baux/nouveau?customer_id={{ c.id }}{{ '&abonnement=' ~ c.abonnement_modele if c.abonnement_modele }}">Créer le bail</a>{% if c.abonnement_modele %}<div class="discret">pré-rempli d'après son abonnement</div>{% endif %}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="discret" style="margin: 0">Tous les clients Pennylane de cette société ont un bail.</p>{% endif %}
+  <p class="discret petit" style="margin: 12px 0 0">{{ clients | length }} client(s) connu(s){% if nommes < clients | length %}, dont {{ clients | length - nommes }} connu(s) seulement par leur abonnement : leur nom n'a pas été lu dans Pennylane{% endif %}. La liste est relue à chaque « Actualiser ».</p>
+  {% if a_jeton and not fictif and utilisateur.role != 'lecture' %}<form method="post" action="/dossiers/{{ d.code }}/clients-pennylane" style="margin-top: 8px"><button type="submit">Relire les clients dans Pennylane</button></form>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

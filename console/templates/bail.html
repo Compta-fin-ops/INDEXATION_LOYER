@@ -2,11 +2,23 @@
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
 <div class="fil"><a href="/">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
-<h1>{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>
-<p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }} · <a href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></p>
+<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1><a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></div>
+<p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
+<nav class="onglets">
+  <a href="#suivi" class="actif">Suivi</a>{% if sit.bail.calcule %}<a href="#revisions">Révisions</a>{% endif %}<a href="#factures">Factures</a><a href="#documents">Pièces et historique</a>
+</nav>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 {% if alerte_indice %}<div class="bandeau erreur">{{ alerte_indice }}</div>{% endif %}
+<div class="carte" id="suivi">
+  <h2>À faire sur ce bail</h2>
+  {% if etapes %}
+  <ol class="etapes">
+    {% for e in etapes %}<li><span>{{ e.texte }}</span>{% if e.lien %}<a class="bouton" href="{{ e.lien }}">{{ e.bouton }}</a>{% endif %}</li>{% endfor %}
+  </ol>
+  {% else %}<p class="discret" style="margin: 0">Rien à préparer pour l'instant.{% if r %} Prochaine réindexation le {{ r.date | date_fr }}.{% endif %}</p>{% endif %}
+  {% if sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list %}<p class="petit" style="margin: 10px 0 0">{{ sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list | length }} écart(s) de facturation à traiter : <a href="#ecarts">voir le détail</a>.</p>{% endif %}
+</div>
 <div class="deux">
   <div class="carte">
     <h2>Loyer attendu{{ ', calculé par la console' if sit.bail.calcule else ', valeurs importées' }}</h2>
@@ -37,16 +49,29 @@
       <dt>Période</dt><dd>du {{ sit.courant.debut | date_fr }}{{ ' au ' ~ (sit.courant.fin | date_fr) if sit.courant.fin else ', sans terme' }}</dd>
       <dt>Prochaine occurrence</dt><dd>{{ sit.courant.prochaine_occurrence | date_fr }}</dd>
       <dt>Factures générées</dt><dd>{{ MODES.get(sit.courant.mode, sit.courant.mode) }}</dd>
-      <dt>Client Pennylane</dt><dd>{{ sit.bail.customer_id or '—' }}</dd>
+      <dt>Client Pennylane</dt><dd>{% if client %}{{ client.nom or 'Client sans nom' }} <span class="discret">· n° {{ client.id }}</span>{% elif sit.bail.customer_id %}n° {{ sit.bail.customer_id }}{% else %}—{% endif %}</dd>
     </dl>
     {% else %}<p class="negatif" style="margin-top: 0">Aucun abonnement en cours.</p>
+    <p class="petit">Client Pennylane : {% if client %}{{ client.nom or 'Client sans nom' }} · n° {{ client.id }}{% elif sit.bail.customer_id %}n° {{ sit.bail.customer_id }}{% else %}<a class="negatif" href="/dossiers/{{ sit.bail.dossier }}/clients">à rattacher</a>{% endif %}</p>
     {% if sit.dernier_termine %}<p class="discret petit">Dernier abonnement : n° {{ sit.dernier_termine.id }}, terminé le {{ sit.dernier_termine.fin | date_fr }}, {{ sit.dernier_termine.montant_ht | eur2 }} par occurrence.</p>{% endif %}{% endif %}
     {% if sit.suivant %}<p class="petit" style="margin-bottom: 0"><span class="pastille ok">Période suivante créée</span> n° {{ sit.suivant.id }}, à partir du {{ sit.suivant.debut | date_fr }}, {{ sit.suivant.montant_ht | eur2 }} par occurrence.</p>{% endif %}
   </div>
 </div>
-<div class="carte"><h2>Écarts</h2>{{ E.lignes(sit.ecarts, avec_dossier=False) }}</div>
+<div class="carte" id="ecarts"><h2>Écarts</h2>{{ E.lignes(sit.ecarts, avec_dossier=False) }}</div>
+{% if sit.proposition %}
+<div class="carte" id="abonnement">
+  <h2>Abonnement proposé pour la période suivante</h2>
+  <p class="petit" style="margin: 0">À partir du <span class="fort">{{ sit.proposition.debut | date_fr }}</span>{% if sit.proposition.occurrences %}, <span class="fort">{{ sit.proposition.occurrences }} occurrence(s)</span>, la dernière le {{ sit.proposition.derniere_occurrence | date_fr }}{% endif %}. {{ sit.proposition.note }}.
+  {% if not sit.proposition.envoyable %}<span class="negatif">Client Pennylane manquant : non envoyable.</span>{% endif %}</p>
+  {% if sit.rappel and sit.rappel.echeances %}<p class="petit" style="margin: 8px 0 0"><span class="pastille a_traiter">Rappel de loyer</span> {{ sit.rappel.montant | eur2 }} HT à facturer séparément : {{ sit.rappel.echeances }} échéance(s) facturée(s) à l'ancien loyer depuis le {{ sit.rappel.depuis | date_fr }}, soit {{ sit.rappel.ecart_par_echeance | eur2 }} par échéance. {% if sit.rappel_facture %}<span class="pastille ok">Déjà créé</span> facture du {{ sit.rappel_facture.date | date_fr }}, {{ sit.rappel_facture.montant_ht | eur2 }} HT pour toutes les échéances jusqu'au terme de l'abonnement{{ ', en brouillon dans Pennylane' if sit.rappel_facture.statut == 'draft' }}.{% else %}<a href="/baux/{{ sit.bail.id }}/rappel">Préparer la facture de rappel en brouillon</a>{% endif %}</p>{% endif %}
+  <details style="margin-top: 10px"><summary class="petit">Corps exact de la requête</summary><pre>POST /api/external/v2/billing_subscriptions
+{{ corps }}</pre></details>
+  <p style="margin: 12px 0 0"><a class="bouton" href="/baux/{{ sit.bail.id }}/abonnement">Préparer la création dans Pennylane</a>
+  <span class="discret petit">Rien n'est envoyé à cette étape : la page suivante affiche les contrôles et demande une confirmation.</span></p>
+</div>
+{% endif %}
 {% if sit.bail.calcule %}
-<div class="carte">
+<div class="carte" id="revisions">
   <h2>Révisions</h2>
   <div class="defile"><table class="revisions">
     <thead><tr><th>N°</th><th>Date</th><th>Indice</th><th class="num">Coefficient</th><th class="num">Loyer avant</th><th class="num">Loyer retenu</th><th>État</th><th>Décision, commentaire, courrier envoyé le</th><th>Courrier</th></tr></thead>
@@ -75,7 +100,32 @@
   <p class="discret petit" style="margin: 10px 0 0">Geler sans rattrapage : la hausse de l'année est abandonnée. Geler avec rattrapage : la révision suivante repart de l'indice de la dernière révision appliquée. Le courrier reprend la décision en vigueur.</p>
 </div>
 {% endif %}
-<div class="deux">
+<div class="carte" id="factures">
+  <h2>Factures</h2>
+  <p class="discret petit" style="margin: -6px 0 12px">La colonne « Origine » dit à quoi correspond chaque facture : l'abonnement qui l'a générée, ou la révision dont elle est le rappel.</p>
+  {% set du = sit.factures | selectattr('statut', 'in', ['late', 'upcoming', 'partially_paid', 'unpaid']) | sum(attribute='restant_du') %}
+  <p class="petit" style="margin: 0 0 12px">Relevé des douze derniers mois : <a href="/baux/{{ sit.bail.id }}/releve.pdf">PDF</a>{% if du > 0.005 %} · solde restant dû <span class="negatif fort">{{ du | eur2 }} TTC</span> · <a class="fort" href="/baux/{{ sit.bail.id }}/releve.pdf?courrier=1">Courrier de demande de régularisation</a>{% endif %}
+    <span class="discret">— le reste dû est celui de Pennylane : un virement reçu mais non lettré y figure encore comme impayé. Lettrer avant d'envoyer un courrier.</span></p>
+  <div class="defile"><table>
+    <thead><tr><th>Date</th><th>Numéro</th><th>Origine</th><th>Échéance</th><th class="num">HT</th><th class="num">TTC</th><th class="num">Réglé</th><th class="num">Reste dû</th><th>Statut</th></tr></thead>
+    <tbody>
+    {% for f in sit.factures[:24] %}
+    <tr><td>{{ f.date | date_fr }}</td><td>{{ f.numero or '—' }}</td><td class="petit">{{ f.origine }}</td><td>{{ f.echeance | date_fr }}</td>
+      <td class="num">{{ f.montant_ht | eur2 }}</td><td class="num">{{ f.montant_ttc | eur2 }}</td><td class="num">{{ (f.montant_ttc - f.restant_du) | eur2 }}</td>
+      <td class="num {{ 'negatif' if f.restant_du > 0 and f.statut == 'late' }}">{{ f.restant_du | eur2 }}</td>
+      <td><span class="pastille {{ {'paid': 'ok', 'late': 'bloquant', 'draft': 'a_traiter'}.get(f.statut, 'neutre') }}">{{ {'paid': 'Payée', 'late': 'En retard', 'draft': 'Brouillon', 'upcoming': 'À échoir', 'cancelled': 'Annulée'}.get(f.statut, f.statut) }}</span></td></tr>
+    {% else %}<tr><td colspan="9" class="discret">Aucune facture.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% if mention %}
+<div class="carte">
+  <h2>Mention portée sur les factures</h2>
+  <pre class="mention">{{ mention }}</pre>
+  <p class="discret petit" style="margin: 8px 0 0">Suivi des révisions tel que la console l'inscrit sur l'abonnement de la période et sur la facture de rappel, arrêté à ce jour.{% if sit.bail.reprise_date and not sit.bail.mention_historique %} Bail repris en cours : l'historique d'avant la reprise n'est pas connu de la console. Pour le faire figurer, <a href="/baux/{{ sit.bail.id }}/modifier">le saisir sur le bail</a>.{% endif %}</p>
+</div>
+{% endif %}
+<div class="deux" id="documents">
   <div class="carte">
     <h2>Pièces jointes</h2>
     <ul class="liste">
@@ -98,41 +148,4 @@
   </div>
 </div>
 
-{% if sit.proposition %}
-<div class="carte">
-  <h2>Abonnement proposé pour la période suivante</h2>
-  <p class="petit" style="margin: 0">À partir du <span class="fort">{{ sit.proposition.debut | date_fr }}</span>{% if sit.proposition.occurrences %}, <span class="fort">{{ sit.proposition.occurrences }} occurrence(s)</span>, la dernière le {{ sit.proposition.derniere_occurrence | date_fr }}{% endif %}. {{ sit.proposition.note }}.
-  {% if not sit.proposition.envoyable %}<span class="negatif">Client Pennylane manquant : non envoyable.</span>{% endif %}</p>
-  {% if sit.rappel and sit.rappel.echeances %}<p class="petit" style="margin: 8px 0 0"><span class="pastille a_traiter">Rappel de loyer</span> {{ sit.rappel.montant | eur2 }} HT à facturer séparément : {{ sit.rappel.echeances }} échéance(s) facturée(s) à l'ancien loyer depuis le {{ sit.rappel.depuis | date_fr }}, soit {{ sit.rappel.ecart_par_echeance | eur2 }} par échéance. {% if sit.rappel_facture %}<span class="pastille ok">Déjà créé</span> facture du {{ sit.rappel_facture.date | date_fr }}, {{ sit.rappel_facture.montant_ht | eur2 }} HT pour toutes les échéances jusqu'au terme de l'abonnement{{ ', en brouillon dans Pennylane' if sit.rappel_facture.statut == 'draft' }}.{% else %}<a href="/baux/{{ sit.bail.id }}/rappel">Préparer la facture de rappel en brouillon</a>{% endif %}</p>{% endif %}
-  <pre>POST /api/external/v2/billing_subscriptions
-{{ corps }}</pre>
-  <p style="margin: 12px 0 0"><a class="bouton" href="/baux/{{ sit.bail.id }}/abonnement">Préparer la création dans Pennylane</a>
-  <span class="discret petit">Rien n'est envoyé à cette étape : la page suivante affiche les contrôles et demande une confirmation.</span></p>
-</div>
-{% endif %}
-{% if mention %}
-<div class="carte">
-  <h2>Mention portée sur les factures</h2>
-  <pre class="mention">{{ mention }}</pre>
-  <p class="discret petit" style="margin: 8px 0 0">Suivi des révisions tel que la console l'inscrit sur l'abonnement de la période et sur la facture de rappel, arrêté à ce jour.{% if sit.bail.reprise_date and not sit.bail.mention_historique %} Bail repris en cours : l'historique d'avant la reprise n'est pas connu de la console. Pour le faire figurer, <a href="/baux/{{ sit.bail.id }}/modifier">le saisir sur le bail</a>.{% endif %}</p>
-</div>
-{% endif %}
-<div class="carte">
-  <h2>Dernières factures</h2>
-  <p class="discret petit" style="margin: -6px 0 12px">La colonne « Origine » dit à quoi correspond chaque facture : l'abonnement qui l'a générée, ou la révision dont elle est le rappel.</p>
-  {% set du = sit.factures | selectattr('statut', 'in', ['late', 'upcoming', 'partially_paid', 'unpaid']) | sum(attribute='restant_du') %}
-  <p class="petit" style="margin: 0 0 12px">Relevé des douze derniers mois : <a href="/baux/{{ sit.bail.id }}/releve.pdf">PDF</a>{% if du > 0.005 %} · solde restant dû <span class="negatif fort">{{ du | eur2 }} TTC</span> · <a class="fort" href="/baux/{{ sit.bail.id }}/releve.pdf?courrier=1">Courrier de demande de régularisation</a>{% endif %}
-    <span class="discret">— le reste dû est celui de Pennylane : un virement reçu mais non lettré y figure encore comme impayé. Lettrer avant d'envoyer un courrier.</span></p>
-  <div class="defile"><table>
-    <thead><tr><th>Date</th><th>Numéro</th><th>Origine</th><th>Échéance</th><th class="num">HT</th><th class="num">TTC</th><th class="num">Réglé</th><th class="num">Reste dû</th><th>Statut</th></tr></thead>
-    <tbody>
-    {% for f in sit.factures[:24] %}
-    <tr><td>{{ f.date | date_fr }}</td><td>{{ f.numero or '—' }}</td><td class="petit">{{ f.origine }}</td><td>{{ f.echeance | date_fr }}</td>
-      <td class="num">{{ f.montant_ht | eur2 }}</td><td class="num">{{ f.montant_ttc | eur2 }}</td><td class="num">{{ (f.montant_ttc - f.restant_du) | eur2 }}</td>
-      <td class="num {{ 'negatif' if f.restant_du > 0 and f.statut == 'late' }}">{{ f.restant_du | eur2 }}</td>
-      <td><span class="pastille {{ {'paid': 'ok', 'late': 'bloquant', 'draft': 'a_traiter'}.get(f.statut, 'neutre') }}">{{ {'paid': 'Payée', 'late': 'En retard', 'draft': 'Brouillon', 'upcoming': 'À échoir', 'cancelled': 'Annulée'}.get(f.statut, f.statut) }}</span></td></tr>
-    {% else %}<tr><td colspan="9" class="discret">Aucune facture.</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
-</div>
 {% endblock %}

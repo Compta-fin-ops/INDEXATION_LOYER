@@ -353,7 +353,7 @@ def test_bail_cree_depuis_un_abonnement_ventile_et_decalage_d_un_mois(base):
     assert "Abonnement n° 19938902016 sans bail" in page
     form = c.get("/dossiers/HALLES/baux/nouveau?customer_id=5151&abonnement=19938902016").text
     assert 'name="loyer_initial_annuel" value="120000"' in form and 'name="charges_annuelles" value="24000"' in form
-    assert 'name="subscription_id" value="19938902016"' in form and "« Loyer bureaux » 10" in form and "→ charges" in form
+    assert '<option value="19938902016" selected>' in form and "« Loyer bureaux » 10" in form and "→ charges" in form
     # le bail prend effet le 01/01/2026, révision annuelle au 01/01/2027 ; l'abonnement va jusqu'au 01/01/2027 inclus
     r = c.post("/dossiers/HALLES/baux", data={"code": "B09", "locataire": "JMC2L", "local": "Bureaux", "date_effet": "2026-01-01",
                                               "loyer_initial_annuel": "120000", "charges_annuelles": "24000", "tva_pct": "20",

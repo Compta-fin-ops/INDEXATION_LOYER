@@ -1,9 +1,8 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "_societe.html" as S with context %}
 {% block titre %}Pennylane · {{ d.nom }} · Console des loyers{% endblock %}
 {% block contenu %}
-<div class="fil"><a href="/">Baux</a> / <a href="/dossiers/{{ d.code }}">{{ d.nom }}</a> / Raccordement Pennylane</div>
-<h1>Raccordement de {{ d.nom }} à Pennylane</h1>
-<p class="sous-titre">Deux jetons, générés dans Pennylane (« Paramètres entreprise », « Connectivité », onglet « Développeurs ») : un jeton de lecture, pour suivre la facturation ; un jeton d'écriture, distinct, pour créer des abonnements et des factures en brouillon. Sans jeton d'écriture, la console reste en lecture seule pour ce dossier.</p>
+{{ S.entete(d, onglet, collectes) }}
+<p class="discret petit" style="margin: -4px 0 14px">Deux jetons, générés dans Pennylane (« Paramètres entreprise », « Connectivité », onglet « Développeurs ») : un jeton de lecture, pour suivre la facturation ; un jeton d'écriture, distinct, pour créer des abonnements et des factures en brouillon. Sans jeton d'écriture, la console reste en lecture seule pour cette société.</p>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 <div class="deux">
@@ -44,9 +43,8 @@
   <div class="carte">
     <h2>Tester la connexion</h2>
     <p style="margin-top: 0">Deux lectures, aucune écriture : l'identité du jeton, puis une page d'abonnements. Rien n'est modifié dans Pennylane.</p>
-    {% if source and utilisateur.role != 'lecture' %}<div class="actions" style="margin: 0"><form method="post" action="/dossiers/{{ d.code }}/connexion-pennylane"><button type="submit">Tester la connexion</button></form>
-      <form method="post" action="/dossiers/{{ d.code }}/clients-pennylane"><button type="submit">Lister les clients Pennylane</button></form></div>
-    <p class="discret petit" style="margin: 10px 0 0">La liste des clients donne l'identifiant à inscrire sur chaque bail, champ « Identifiant du client Pennylane ».</p>
+    {% if source and utilisateur.role != 'lecture' %}<div class="actions" style="margin: 0"><form method="post" action="/dossiers/{{ d.code }}/connexion-pennylane"><button type="submit">Tester la connexion</button></form></div>
+    <p class="discret petit" style="margin: 10px 0 0">Une fois le jeton de lecture en place : « Actualiser », puis l'onglet <a href="/dossiers/{{ d.code }}/clients">Clients Pennylane</a> pour rattacher les baux.</p>
     {% elif not source %}<p class="discret petit" style="margin-bottom: 0">Enregistrer d'abord un jeton.</p>{% endif %}
   </div>
   <div class="carte">
@@ -76,20 +74,5 @@
   {% if brut %}<details style="margin-top: 10px"><summary class="petit">Réponse brute de la route d'identité (elle ne contient pas le jeton)</summary><pre>{{ brut }}</pre></details>{% endif %}
 </div>{% endif %}
 {% elif b %}<div class="bandeau erreur">{{ b.erreur }}</div>{% endif %}
-{% if clients is not none %}
-<div class="carte">
-  <h2>Clients de ce dossier dans Pennylane</h2>
-  {% if tronquee %}<p class="discret petit" style="margin: 0 0 10px">Liste limitée aux {{ clients | length }} premiers clients.</p>{% endif %}
-  <div class="defile"><table>
-    <thead><tr><th>Identifiant</th><th>Nom</th><th>Courriel</th><th>Immatriculation</th><th>Bail rattaché dans la console</th></tr></thead>
-    <tbody>
-    {% for c in clients %}
-    <tr><td class="fort">{{ c.id }}</td><td>{{ c.nom }}</td><td class="discret">{{ c.courriel or '—' }}</td><td class="discret">{{ c.immatriculation or '—' }}</td>
-      <td>{% for b in rattaches.get(c.id, []) %}<a href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}{% if not loop.last %}, {% endif %}{% else %}<span class="discret">aucun</span>{% endfor %}</td></tr>
-    {% else %}<tr><td colspan="5" class="discret">Aucun client dans ce dossier Pennylane. En créer un dans Pennylane, puis relancer la liste.</td></tr>{% endfor %}
-    </tbody>
-  </table></div>
-</div>
-{% endif %}
-<p class="actions"><a class="bouton" href="/dossiers/{{ d.code }}">Retour au dossier</a></p>
+
 {% endblock %}
