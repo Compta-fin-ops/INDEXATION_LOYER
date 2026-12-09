@@ -408,3 +408,29 @@ def test_le_courrier_au_locataire_tient_sur_une_page(console, indices):
     modele = courriers.charger_modele()
     assert "au lieu de" not in modele["virement"] and "{total_ttc_precedent}" not in modele["virement"]
     assert courriers.ECHELLES[0] == 1.0 and min(courriers.ECHELLES) >= 0.8             # jamais sous 8 points
+
+
+def test_abonnement_suivant_propose_des_que_le_loyer_revise_est_connu():
+    """Abonnement mensuel clos le 31/12, révision au 01/01 : la période suivante commence le 01/01, pas le 31/01, et se
+    prépare dès que l'indice est publié, sans attendre les 45 derniers jours."""
+    from datetime import date
+    from console import rapprochement as rp
+    bail = lambda **k: {"id": 1, "dossier": "D", "code": "B01", "locataire": "L", "local": "X", "customer_id": 101, "periodicite": "Mensuelle",
+                        "indice": "ILC", "loyer_attendu_annuel": 36192.0, "charges_annuelles": 0.0, "tva_pct": 20.0, "date_effet": "2020-01-01",
+                        "date_derniere_revision": "2026-01-01", "date_prochaine_revision": "2027-01-01",
+                        "loyer_prochain_annuel": 38042.66, "date_revision_suivante": "2028-01-01", **k}
+    abo = lambda fin: {"id": 500, "customer_id": 101, "statut": "in_progress", "mode": "awaiting_validation", "debut": "2026-01-01",
+                       "fin": fin, "montant_ht": 3016.0, "type_regle": "monthly", "intervalle": 1, "parametres": {}}
+    assert rp.echeance_suivante(abo("2026-12-31")) == date(2027, 1, 1) == rp.echeance_suivante(abo("2026-12-01"))
+    assert rp.echeance_suivante({**abo("2026-12-30"), "debut": "2026-01-30"}) == date(2027, 1, 30)      # facturé le 30 : le jour est gardé
+    assert rp.echeance_suivante(abo(None)) is None
+    proposition = lambda b, fin, jour: rp.analyser_dossier({"code": "D", "nom": "S"}, [b], [abo(fin)], [], jour)["situations"][0].proposition
+    for fin in ("2026-12-31", "2026-12-01"):                 # terme lu comme fin de mois, ou comme dernière échéance
+        p = proposition(bail(), fin, date(2026, 12, 9))
+        assert p and (p["debut"], p["occurrences"], p["derniere_occurrence"]) == ("2027-01-01", 12, "2027-12-01"), fin
+        assert p["corps"]["customer_invoice_data"]["invoice_lines"][0]["raw_currency_unit_price"] == "3170.22"
+    # loyer révisé connu : proposé jusqu'à quatre mois avant ; inconnu : seulement à l'approche du terme
+    assert proposition(bail(), "2026-12-31", date(2026, 9, 15)) is not None
+    assert proposition(bail(), "2026-12-31", date(2026, 7, 1)) is None
+    assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 9, 15)) is None
+    assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 12, 9)) is not None    # à 23 jours, le terme approche

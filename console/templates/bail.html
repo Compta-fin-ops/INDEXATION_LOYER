@@ -2,7 +2,7 @@
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
 <div class="fil"><a href="/baux">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
-<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a>{% endif %}</div>
+<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<span>{% if not sit.suivant and sit.bail.customer_id is not none %}<a class="bouton" href="/baux/{{ sit.bail.id }}/abonnement">Créer l'abonnement suivant</a> {% endif %}<a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></span>{% endif %}</div>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
 <nav class="onglets">
   <a href="#suivi" class="actif">Suivi</a>{% if sit.bail.calcule %}<a href="#revisions">Révisions</a>{% endif %}<a href="#factures">Factures</a><a href="#documents">Pièces et historique</a>

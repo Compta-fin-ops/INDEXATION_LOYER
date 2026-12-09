@@ -5,7 +5,8 @@
   {% else %}<span class="pastille bloquant">Bloqué</span>{% endif %}
   <span class="fort">{{ c.montant | eur2 }}</span>{% if c.simule %} <span class="pastille neutre">simulé</span>{% endif %}
   {% if c.mode != 'awaiting_validation' %}<div><span class="pastille bloquant">{{ 'Finalisée et envoyée' if c.mode == 'email' else 'Finalisée' }}, sans relecture</span></div>{% endif %}
-  <div class="discret">{{ c.periode }} · <a href="/baux/{{ l.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">détail</a></div>
+  <div class="discret">{{ c.periode }}</div>
+  <div><a class="fort" href="/baux/{{ l.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">{{ ('Voir et créer' if c.pret else 'Voir le détail') }}</a></div>
   {% for k in c.bloquants %}<div class="motif">{{ k.detail or k.libelle }}</div>{% endfor %}
   {% if c.pret and etape == 'creer' %}{% for k in c.avertissements %}<div class="discret">! {{ k.libelle }}{% if k.detail %} : {{ k.detail }}{% endif %}</div>{% endfor %}
   {% elif c.pret and c.avertissements %}<div class="discret">{{ c.avertissements | length }} avertissement(s) à lire avant de créer</div>{% endif %}
@@ -81,7 +82,8 @@
         {% elif l.abonnement == 'cree' %}<span class="pastille ok">Créé</span>{% if l.sit.suivant %}<div class="discret">n° {{ l.sit.suivant.id }}, au {{ l.sit.suivant.debut | date_fr }}</div>{% endif %}
         {% elif l.abonnement == 'borner' %}<span class="pastille a_traiter">À borner</span><div class="discret">L'abonnement en cours dépasse la date de révision : l'arrêter dans Pennylane, puis actualiser.</div>
         {% elif l.abonnement == 'attente' %}<span class="discret">après l'indice</span>
-        {% elif l.abonnement == 'plus_tard' %}<span class="discret">proposé à l'approche du terme{% if l.sit.courant and l.sit.courant.fin %} ({{ l.sit.courant.fin | date_fr }}){% endif %}</span>
+        {% elif l.abonnement == 'plus_tard' %}<span class="discret">pas encore proposé{% if l.sit.courant and l.sit.courant.fin %} : abonnement en cours jusqu'au {{ l.sit.courant.fin | date_fr }}{% endif %}</span>
+          {% if b.customer_id is not none %}<div><a class="fort" href="/baux/{{ b.id }}/abonnement">Préparer dès maintenant</a></div>{% endif %}
         {% else %}<span class="discret">—</span>{% endif %}</td>
       <td class="petit">{% if l.ra %}{{ creation(l.ra, l) }}{% elif l.rappel == 'facture' %}<span class="pastille ok">Facturé</span>{% else %}<span class="discret">—</span>{% endif %}</td>
     </tr>

@@ -22,6 +22,7 @@ GRAVITES = ("bloquant", "a_traiter", "info")
 LIBELLE_GRAVITE = {"bloquant": "Bloquant", "a_traiter": "À traiter", "info": "Information"}
 TOLERANCE_ANNUELLE = 1.0          # euro : absorbe les arrondis d'échéance
 DELAI_RENOUVELLEMENT = 45         # jours avant le terme d'un abonnement
+DELAI_ANTICIPATION = 120          # dès que le loyer révisé est connu, la période suivante se prépare jusqu'à quatre mois avant
 DELAI_BROUILLON = 7               # jours au-delà desquels une facture en brouillon est signalée
 # la liste des factures clients de Pennylane contient aussi ces documents, qui ne sont pas des factures dues
 # taux de TVA admis sur un bail et code Pennylane correspondant (énumération vat_rate de l'API) ;
@@ -261,15 +262,18 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
                          + (f" Sa dernière échéance devrait être celle du {_fr(dec['derniere_avant'])}." if dec["derniere_avant"] else ""),
                   action="Raccourcir l'abonnement dans Pennylane, puis actualiser")
         elif fin and s.suivant is None and (
-                ajouter_mois(fin, _pas_mois(c)) - aujourdhui <= timedelta(days=DELAI_RENOUVELLEMENT)):
+                echeance_suivante(c) - aujourdhui <= timedelta(days=DELAI_RENOUVELLEMENT)
+                # loyer révisé déjà connu, et la période suivante est bien celle de la révision : inutile d'attendre le terme
+                or (bail.get("loyer_prochain_annuel") is not None and prochaine is not None and echeance_suivante(c) >= prochaine
+                    and echeance_suivante(c) - aujourdhui <= timedelta(days=DELAI_ANTICIPATION))):
             e("RENOUVELLEMENT", "a_traiter",
-              f"Dernière occurrence le {_fr(fin)} : préparer la période du {_fr(ajouter_mois(fin, _pas_mois(c)))}",
+              f"Abonnement en cours jusqu'au {_fr(fin)} : préparer la période du {_fr(echeance_suivante(c))}",
               detail=("Loyer révisé connu : " + _eur(bail["loyer_prochain_annuel"]) + " par an."
                       if bail.get("loyer_prochain_annuel") is not None else
                       "Loyer révisé non encore connu : l'indice de la révision n'est pas publié."),
               action="Créer l'abonnement suivant au loyer révisé", montant=s.attendu_annuel)
         if s.suivant is not None:                       # enchaînement avec l'abonnement de la période suivante
-            suiv_debut, attendu_debut = _d(s.suivant.get("debut")), ajouter_mois(fin, _pas_mois(c)) if fin else None
+            suiv_debut, attendu_debut = _d(s.suivant.get("debut")), echeance_suivante(c)
             if suiv_debut and (fin is None or suiv_debut <= fin):
                 e("CONTINUITE", "bloquant", f"L'abonnement n° {s.suivant['id']} chevauche l'abonnement en cours",
                   detail=f"Il commence le {_fr(suiv_debut)} ; l'abonnement n° {c['id']} "
@@ -349,6 +353,25 @@ def decalage(abo: dict, revision: date) -> dict:
                 apres.append(d)
             d = ajouter_mois(d, pas)
     return {"apres": apres, "nombre": len(apres), "derniere_avant": derniere_avant}
+
+
+def echeance_suivante(abo: dict) -> date | None:
+    """Première échéance qui suivrait le terme de l'abonnement : la date où commence l'abonnement de la période suivante.
+
+    Le terme lu dans Pennylane est tantôt la dernière échéance (01/12), tantôt une date de fin postérieure (31/12).
+    On repart donc du début et de la périodicité, pas du terme : un abonnement facturé le 1er et clos le 31/12 se
+    poursuit le 01/01, pas le 31/01. None pour un abonnement sans terme."""
+    debut, fin = _d(abo.get("debut")), _d(abo.get("fin"))
+    if fin is None:
+        return None
+    pas = _pas_mois(abo)
+    if debut is None or debut > fin:
+        return ajouter_mois(fin, pas)
+    k, d = 0, debut
+    while d <= fin:
+        k += 1
+        d = ajouter_mois(debut, k * pas)                 # depuis le début : le jour de facturation ne dérive pas
+    return d
 
 
 def _pas_mois(abo: dict) -> int:
@@ -581,7 +604,7 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     pas = INTERVALLE_MOIS.get(periodicite, 1)
     fin_courant = _d(courant.get("fin")) if courant else None
     if fin_courant and fin_courant >= aujourdhui:
-        debut = ajouter_mois(fin_courant, pas)
+        debut = echeance_suivante(courant) or ajouter_mois(fin_courant, pas)
     else:
         debut = ajouter_mois(date(aujourdhui.year, aujourdhui.month, 1), 1)
         effet = _d(bail.get("date_effet"))

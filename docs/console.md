@@ -320,6 +320,17 @@ La date d'effet et l'indice restent à saisir d'après le bail.
 
 ## Le principe de facturation : un abonnement par période d'indexation
 
+**Quand l'abonnement suivant est-il proposé ?** Dès que le loyer révisé est connu (indice publié) et que la période
+suivante est bien celle de la révision, jusqu'à quatre mois avant son début ; sinon, 45 jours avant le terme de
+l'abonnement en cours. La période suivante commence à la première échéance qui suit ce terme, calculée d'après le
+début et la périodicité de l'abonnement en cours : un abonnement facturé le 1er et clos le 31/12 se poursuit le
+01/01. Hors de ces délais, le bouton « Créer l'abonnement suivant », en haut de la fiche du bail, ouvre la même
+préparation, avec les mêmes contrôles.
+
+**Où créer l'abonnement ?** Trois accès : l'étape 3 de la page « Réindexations » (en lot, ou lien « Voir et créer »
+sur la ligne) ; « À faire sur ce bail », en tête de la fiche ; le bouton « Créer l'abonnement suivant », en haut de
+la fiche.
+
 La question « comment changer le loyer à la date anniversaire » est réglée par la structure, pas par une
 intervention : chaque abonnement est créé avec un nombre d'occurrences (`recurring_rule.count`) qui s'arrête
 juste avant la prochaine révision. Il se termine seul. La console voit le terme approcher, calcule le début et
