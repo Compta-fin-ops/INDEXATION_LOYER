@@ -370,3 +370,18 @@ def test_bail_cree_depuis_un_abonnement_ventile_et_decalage_d_un_mois(base):
     cx.commit()
     creation = c.get(f"/baux/{bail_id}/abonnement").text
     assert "Dernière échéance le 01/12/2026, avant la réindexation du 01/01/2027" in creation and "<dd>01/01/2027</dd>" in creation
+
+
+def test_section_vide_de_l_abonnement_existant_non_recopiee():
+    """Abonnement lu avec une section sans titre (rang 0) : ni la section ni le rang de ligne ne partent ; une section titrée, si."""
+    bail = {"id": 1, "dossier": "D", "code": "B01", "local": "L", "periodicite": "Mensuelle", "tva_pct": 20.0, "customer_id": 1,
+            "loyer_attendu_annuel": 1433.52, "charges_annuelles": 0, "indice": "ILC", "date_prochaine_revision": "2027-12-01"}
+    ligne = {"label": "TEST", "unit": "piece", "quantite": 1.0, "prix": "120.00", "tva": "FR_200", "description": "", "produit": 9,
+             "section": 0, "remise": None, "montant_ht": 120.0}
+    modele = {"id": 5, "label": "Loyer", "debut": "2026-01-01", "fin": "2026-12-01", "type_regle": "monthly", "intervalle": 1,
+              "parametres": {"lignes": [ligne], "sections": [{"title": "", "description": "", "rank": 0}]}}
+    corps = rp.proposer_abonnement(bail, modele, AUJ, None, modele)["corps"]["customer_invoice_data"]
+    assert "invoice_line_sections" not in corps and "section_rank" not in corps["invoice_lines"][0]
+    modele["parametres"]["sections"] = [{"title": "Loyer", "description": "", "rank": 0}]
+    corps = rp.proposer_abonnement(bail, modele, AUJ, None, modele)["corps"]["customer_invoice_data"]
+    assert corps["invoice_line_sections"][0]["title"] == "Loyer" and corps["invoice_lines"][0]["section_rank"] == 0

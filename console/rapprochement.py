@@ -575,8 +575,13 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
         donnees["pdf_invoice_free_text"] = p["texte_libre"]
     if p.get("description"):
         donnees["pdf_description"] = p["description"]
-    if repris["lignes"] is not None and p.get("sections"):
-        donnees["invoice_line_sections"] = p["sections"]
+    if repris["lignes"] is not None:
+        # une section sans titre ni description n'apparaît pas sur la facture : on ne la recopie pas, ni le rang qui y renvoie
+        sections = [x for x in p.get("sections") or [] if (x.get("title") or "").strip() or (x.get("description") or "").strip()]
+        rangs = {x.get("rank") for x in sections}
+        lignes = [l if l.get("section_rank") in rangs else {k: v for k, v in l.items() if k != "section_rank"} for l in lignes]
+        if sections:
+            donnees["invoice_line_sections"] = sections
     donnees["invoice_lines"] = lignes
     corps = {
         "customer_id": bail.get("customer_id"),
