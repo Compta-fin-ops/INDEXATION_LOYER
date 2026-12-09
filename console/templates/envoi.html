@@ -11,6 +11,16 @@
   <p class="actions" style="margin-top: 8px"><button type="submit">Lever le blocage</button></p>
 </form>{% endif %}{% endif %}
 {% if e.etat == 'refusé' %}<div class="bandeau">Envoi refusé : rien n'a été créé.</div>{% endif %}
+{% if e.etat == 'créé' and e.mode != 'simulation' %}{% set objet = 'La facture' if e.nature == 'facture' else "L'abonnement" %}
+{% if e.acquitte %}<div class="bandeau">Blocage levé le {{ e.acquitte[:10] | date_fr }} à {{ e.acquitte[11:16] }} par {{ e.acquitte.split(' · ')[-1] }} : {{ objet | lower }} créé{{ 'e' if e.nature == 'facture' }} par cet envoi n'existait plus dans Pennylane. Une nouvelle création est possible pour ce bail et cette période.</div>
+{% elif disparu is true %}<div class="bandeau">{{ objet }} créé{{ 'e' if e.nature == 'facture' }} par cet envoi n'est plus dans Pennylane, d'après la dernière lecture : supprimé{{ 'e' if e.nature == 'facture' }} ou arrêté{{ 'e' if e.nature == 'facture' }} à la main. Cet envoi bloque encore toute nouvelle création pour ce bail et cette période.</div>
+{% if utilisateur.role == 'administrateur' %}<form method="post" action="/envois/{{ e.id }}/acquitter" class="carte">
+  <h2>Lever le blocage de cet envoi</h2>
+  <label class="choix-mode"><input type="checkbox" name="verifie" value="oui" required> <span>Je confirme : ce qui avait été créé par cet envoi a été supprimé ou arrêté dans Pennylane, et une nouvelle création peut être préparée.</span></label>
+  <p class="actions" style="margin-top: 8px"><button type="submit">Lever le blocage</button></p>
+</form>{% else %}<p class="discret petit">La levée du blocage est réservée à un administrateur.</p>{% endif %}
+{% elif disparu is none %}<p class="discret petit">Si ce qui a été créé par cet envoi a été supprimé dans Pennylane : cliquer sur « Actualiser », au moins cinq minutes après l'envoi, puis revenir ici pour lever le blocage.</p>
+{% endif %}{% endif %}
 <div class="deux">
   <div class="carte">
     <h2>Résultat</h2>

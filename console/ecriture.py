@@ -195,11 +195,13 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
     # dans Pennylane. Une simple relecture ne suffit pas, la liste de Pennylane pouvant être en retard.
     deja = [e for e in envois if e["cle"] == cle and e.get("bail_id") in (None, bail.get("id"))
             and (simulation or e.get("mode") != "simulation") and (
-        e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain") and not e.get("acquitte")))]
+        e["etat"] in ("créé", "en cours", "incertain") and not e.get("acquitte"))]
     c.append(Controle("Aucun envoi antérieur pour ce bail et cette période", not deja,
                       "Envoi n° " + ", ".join(str(e["id"]) for e in deja) + " déjà journalisé"
                       + (" : issue incertaine. Vérifier dans Pennylane, puis faire acquitter l'envoi par un administrateur, dans le journal."
-                         if any(e["etat"] != "créé" for e in deja) else ".")
+                         if any(e["etat"] != "créé" for e in deja) else
+                         ". Si ce qui avait été créé a été supprimé depuis dans Pennylane : actualiser, puis lever le blocage "
+                         "depuis cet envoi, dans le journal (administrateur).")
                       if deja else "Le journal ne contient aucun envoi pour cette clé."))
 
     reference = sit.courant or sit.dernier_termine
@@ -433,7 +435,7 @@ def controler_rappel(sit: SituationBail, proposition: dict | None, dossier: dict
                       f"Le taux de {bail.get('tva_pct')} % du bail n'a pas de code Pennylane connu de la console."))
     cle = cle_idempotence(bail["dossier"], bail["code"], proposition["debut"])
     deja = [e for e in envois if e["cle"] == cle and e.get("bail_id") in (None, bail.get("id"))
-            and (e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain") and not e.get("acquitte")))
+            and e["etat"] in ("créé", "en cours", "incertain") and not e.get("acquitte")
             and (simulation or e.get("mode") != "simulation")]
     c.append(Controle("Aucun rappel déjà envoyé pour ce bail et cette révision", not deja,
                       "Envoi n° " + ", ".join(str(e["id"]) for e in deja) + " déjà journalisé"

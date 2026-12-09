@@ -436,3 +436,43 @@ def test_abonnement_suivant_propose_des_que_le_loyer_revise_est_connu():
     assert proposition(bail(), "2026-12-31", date(2026, 7, 1)) is None
     assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 9, 15)) is None
     assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 12, 9)) is not None    # à 23 jours, le terme approche
+
+
+def test_lever_le_blocage_d_un_envoi_dont_l_abonnement_a_ete_supprime_dans_pennylane(console):
+    """Un abonnement créé par la console puis supprimé à la main dans Pennylane : l'envoi bloque la nouvelle création
+    tant qu'un administrateur ne lève pas le blocage, ce qui n'est offert que si Pennylane, relu, ne l'a plus."""
+    from console import ecriture
+    c, cx, bail_id, tmp = console
+    cx.execute("""INSERT INTO envois (horodatage, dossier, bail_id, bail_code, locataire, cle, empreinte, corps, etat, mode, subscription_id)
+                  VALUES ('2026-11-20T10:00:00', 'HALLES', ?, 'B01', 'Boulangerie Martin', 'HALLES|B01|2027-01-01', 'e', '{}', 'créé', 'pennylane', 8001)""",
+               (bail_id,))
+    cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
+                  VALUES (8001, 'HALLES', 4242, 'Loyer', 'not_started', 'awaiting_validation', '2027-01-01', '2027-12-01', 'monthly', 1, 2000)""")
+    cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-20T10:30:00' WHERE code='HALLES'")
+    cx.commit()
+    envoi = cx.execute("SELECT id FROM envois").fetchone()["id"]
+    bloque = lambda: any(e["cle"] == "HALLES|B01|2027-01-01" and e["etat"] == "créé" and not e["acquitte"] for e in ecriture.journal(cx, "HALLES"))
+    # l'abonnement est toujours dans Pennylane : rien à lever
+    assert "Lever le blocage" not in c.get(f"/envois/{envoi}").text
+    c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
+    assert bloque()
+    # supprimé dans Pennylane, mais pas encore relu depuis : on ne sait pas, donc rien à lever non plus
+    cx.execute("DELETE FROM abonnements WHERE id=8001")
+    cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-20T10:02:00' WHERE code='HALLES'")      # lecture trop proche de l'envoi
+    cx.commit()
+    assert "Actualiser" in c.get(f"/envois/{envoi}").text and "Lever le blocage de cet envoi" not in c.get(f"/envois/{envoi}").text
+    c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
+    assert bloque()
+    # relu après la suppression : l'administrateur, et lui seul, lève le blocage
+    cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-21T09:00:00' WHERE code='HALLES'")
+    cx.commit()
+    assert "Lever le blocage de cet envoi" in c.get(f"/envois/{envoi}").text
+    validation = client_connecte(c.app, tmp / "base.sqlite", "validation")
+    assert validation.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"}).status_code == 403
+    c.post(f"/envois/{envoi}/acquitter", data={})                                      # sans la case : rien
+    assert bloque()
+    r = c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
+    assert not bloque() and "Blocage levé le" in r.text
+    # le contrôle de création ne retient plus cet envoi
+    e = dict(cx.execute("SELECT * FROM envois").fetchone())
+    assert e["acquitte"].endswith("· test.administrateur") and e["etat"] == "créé"       # le journal garde la trace de la création

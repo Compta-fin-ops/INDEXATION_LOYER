@@ -1847,7 +1847,28 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             mode = None
         return gabarits.TemplateResponse(request, "envoi.html", contexte(
             request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode,
-            bail_existe=cx.execute("SELECT 1 FROM baux WHERE id=?", (e["bail_id"],)).fetchone() is not None))
+            bail_existe=cx.execute("SELECT 1 FROM baux WHERE id=?", (e["bail_id"],)).fetchone() is not None,
+            disparu=objet_disparu(e) if e["etat"] == "créé" else None))
+
+    def objet_disparu(e) -> bool | None:
+        """Ce qu'un envoi « créé » avait créé existe-t-il encore dans Pennylane, d'après la dernière lecture ?
+
+        True : supprimé ou arrêté ; False : toujours là ; None : on ne sait pas, faute d'une lecture de Pennylane faite
+        au moins cinq minutes après l'envoi (une création toute récente peut manquer à la liste)."""
+        if e["mode"] == "simulation":
+            return None
+        d = cx.execute("SELECT derniere_synchro FROM dossiers WHERE code=?", (e["dossier"],)).fetchone()
+        try:
+            recul = datetime.fromisoformat(d["derniere_synchro"]) - datetime.fromisoformat(e["horodatage"])
+        except (TypeError, ValueError):
+            return None
+        if recul < timedelta(minutes=5):
+            return None
+        if e["nature"] == "facture":
+            f = cx.execute("SELECT statut FROM factures WHERE dossier=? AND id=?", (e["dossier"], e["facture_id"])).fetchone()
+            return f is None or f["statut"] == "cancelled"
+        a = cx.execute("SELECT statut FROM abonnements WHERE dossier=? AND id=?", (e["dossier"], e["subscription_id"])).fetchone()
+        return a is None or a["statut"] not in rp.STATUTS_ACTIFS
 
     @app.post("/envois/{envoi_id}/acquitter")
     async def envoi_acquitter(request: Request, envoi_id: int):
@@ -1857,7 +1878,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if e is None:
             raise HTTPException(404, "Envoi inconnu")
         champs = await formulaire(request)
-        if e["etat"] in ("en cours", "incertain") and not e["acquitte"] and champs.get("verifie") == "oui":
+        levable = e["etat"] in ("en cours", "incertain") or (e["etat"] == "créé" and objet_disparu(e) is True)
+        if levable and not e["acquitte"] and champs.get("verifie") == "oui":
             cx.execute("UPDATE envois SET acquitte=? WHERE id=?",
                        (f"{datetime.now().isoformat(timespec='seconds')} · {request.state.utilisateur['identifiant']}", envoi_id))
             referentiel.tracer(cx, "Envoi incertain acquitté", f"envoi n° {envoi_id} · clé {e['cle']}", e["dossier"], e["bail_id"])
