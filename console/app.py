@@ -1854,7 +1854,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         noms = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
         return gabarits.TemplateResponse(request, "envois.html", contexte(
             request, page="envois", envois=ecriture.journal(cx, lot=lot), noms=noms, lot=lot,
-            baux_presents={r["id"] for r in cx.execute("SELECT id FROM baux")}))
+            baux_presents={r["id"] for r in cx.execute("SELECT id FROM baux")},
+            objets={e["id"]: objet_disparu(e) for e in ecriture.journal(cx, lot=lot)
+                    if e["etat"] == "créé" and e.get("mode") != "simulation" and not e.get("acquitte")}))
 
     @app.get("/envois/{envoi_id}", response_class=HTMLResponse)
     def envoi(request: Request, envoi_id: int):
@@ -1869,7 +1871,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return gabarits.TemplateResponse(request, "envoi.html", contexte(
             request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode,
             bail_existe=cx.execute("SELECT 1 FROM baux WHERE id=?", (e["bail_id"],)).fetchone() is not None,
-            disparu=objet_disparu(e) if e["etat"] == "créé" else None))
+            disparu=objet_disparu(e) if e["etat"] == "créé" else None,
+            objet=etat_objet(e) if e["etat"] == "créé" and e["mode"] != "simulation" else None))
 
     def objet_disparu(e) -> bool | None:
         """Ce qu'un envoi « créé » avait créé existe-t-il encore dans Pennylane, d'après la dernière lecture ?
@@ -1890,6 +1893,14 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             return f is None or f["statut"] == "cancelled"
         a = cx.execute("SELECT statut FROM abonnements WHERE dossier=? AND id=?", (e["dossier"], e["subscription_id"])).fetchone()
         return a is None or a["statut"] not in rp.STATUTS_ACTIFS
+
+    def etat_objet(e) -> dict:
+        """Pour l'affichage : ce que la dernière lecture de Pennylane dit de l'objet créé par un envoi réel."""
+        d = cx.execute("SELECT derniere_synchro FROM dossiers WHERE code=?", (e["dossier"],)).fetchone()
+        table, ident = ("factures", e["facture_id"]) if e["nature"] == "facture" else ("abonnements", e["subscription_id"])
+        objet = cx.execute(f"SELECT statut FROM {table} WHERE dossier=? AND id=?", (e["dossier"], ident)).fetchone()
+        return {"disparu": objet_disparu(e), "statut": objet["statut"] if objet else None, "numero": ident,
+                "lecture": d["derniere_synchro"] if d else None}
 
     @app.post("/envois/{envoi_id}/acquitter")
     async def envoi_acquitter(request: Request, envoi_id: int):

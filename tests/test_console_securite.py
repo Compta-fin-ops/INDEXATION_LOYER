@@ -453,26 +453,34 @@ def test_lever_le_blocage_d_un_envoi_dont_l_abonnement_a_ete_supprime_dans_penny
     envoi = cx.execute("SELECT id FROM envois").fetchone()["id"]
     bloque = lambda: any(e["cle"] == "HALLES|B01|2027-01-01" and e["etat"] == "créé" and not e["acquitte"] for e in ecriture.journal(cx, "HALLES"))
     # l'abonnement est toujours dans Pennylane : rien à lever
-    assert "Lever le blocage" not in c.get(f"/envois/{envoi}").text
+    page = c.get(f"/envois/{envoi}").text
+    assert "Toujours dans Pennylane" in page and "Rien à lever" in page
+    assert f'action="/envois/{envoi}/acquitter"' not in page and "toujours dans Pennylane" in c.get("/envois").text
     c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
     assert bloque()
     # supprimé dans Pennylane, mais pas encore relu depuis : on ne sait pas, donc rien à lever non plus
     cx.execute("DELETE FROM abonnements WHERE id=8001")
     cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-20T10:02:00' WHERE code='HALLES'")      # lecture trop proche de l'envoi
     cx.commit()
-    assert "Actualiser" in c.get(f"/envois/{envoi}").text and "Lever le blocage de cet envoi" not in c.get(f"/envois/{envoi}").text
+    page = c.get(f"/envois/{envoi}").text
+    assert "À relire" in page and "Actualiser" in page and f'action="/envois/{envoi}/acquitter"' not in page
+    assert "Pennylane pas relu depuis" in c.get("/envois").text
     c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
     assert bloque()
     # relu après la suppression : l'administrateur, et lui seul, lève le blocage
     cx.execute("UPDATE dossiers SET derniere_synchro='2026-11-21T09:00:00' WHERE code='HALLES'")
     cx.commit()
-    assert "Lever le blocage de cet envoi" in c.get(f"/envois/{envoi}").text
+    page = c.get(f"/envois/{envoi}").text
+    assert "de Pennylane</span>" in page and f'action="/envois/{envoi}/acquitter"' in page and "le 21/11/2026 à 09:00" in page
+    journal = c.get("/envois").text
+    assert "n&#39;est plus dans Pennylane" in journal or "n'est plus dans Pennylane" in journal
+    assert f'href="/envois/{envoi}#blocage">Lever le blocage</a>' in journal
     validation = client_connecte(c.app, tmp / "base.sqlite", "validation")
     assert validation.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"}).status_code == 403
     c.post(f"/envois/{envoi}/acquitter", data={})                                      # sans la case : rien
     assert bloque()
     r = c.post(f"/envois/{envoi}/acquitter", data={"verifie": "oui"})
-    assert not bloque() and "Blocage levé le" in r.text
+    assert not bloque() and "Blocage levé</span> le" in r.text and "blocage levé" in c.get("/envois").text
     # le contrôle de création ne retient plus cet envoi
     e = dict(cx.execute("SELECT * FROM envois").fetchone())
     assert e["acquitte"].endswith("· test.administrateur") and e["etat"] == "créé"       # le journal garde la trace de la création

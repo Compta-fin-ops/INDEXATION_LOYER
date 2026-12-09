@@ -15,7 +15,11 @@
     <td>{% if e.bail_id in baux_presents %}<a href="/baux/{{ e.bail_id }}">{{ e.bail_code }}</a>{% else %}{{ e.bail_code }}{% endif %} <span class="discret">{{ e.locataire }}{{ '' if e.bail_id in baux_presents else ' · bail supprimé depuis' }}</span></td>
     <td>{% if e.nature == 'facture' %}rappel, révision du {{ e.cle[-10:] | date_fr }}{% else %}à partir du {{ e.cle.split('|')[-1] | date_fr }}{% endif %}</td>
     <td>{{ 'Simulation' if e.mode == 'simulation' else 'Pennylane' }}</td>
-    <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(e.etat, 'neutre') }}">{{ e.etat | capitalize }}</span></td>
+    <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(e.etat, 'neutre') }}">{{ e.etat | capitalize }}</span>
+      {% if e.acquitte %}<div class="discret petit">blocage levé</div>
+      {% elif objets.get(e.id) is true %}<div class="petit"><span class="negatif">n'est plus dans Pennylane</span><br><a class="fort" href="/envois/{{ e.id }}#blocage">Lever le blocage</a></div>
+      {% elif e.id in objets and objets[e.id] is false %}<div class="discret petit">toujours dans Pennylane</div>
+      {% elif e.id in objets %}<div class="discret petit">Pennylane pas relu depuis</div>{% endif %}</td>
     <td>{% if e.nature == 'facture' and e.facture_id %}facture n° {{ e.facture_id }}{% elif e.subscription_id %}abonnement n° {{ e.subscription_id }}{% else %}<span class="discret">—</span>{% endif %}</td>
     <td class="discret">{{ e.auteur or '—' }}</td>
   </tr>
