@@ -471,6 +471,99 @@ def controler_produits(dossier: dict, situations: list) -> dict:
     return {**synthese, "sans": sans, "non_lus": non_lus, "lus": len(lus)}
 
 
+# ---------------------------------------------------------------------------
+# Coordonnées bancaires : l'IBAN n'est pas un champ de l'abonnement, il ne peut être que dans ses textes
+# ---------------------------------------------------------------------------
+_IBAN = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ \u00a0\u202f.-]?[A-Z0-9]){10,30}")
+_BIC = re.compile(r"\b(BIC|SWIFT)\b", re.I)
+# longueur de l'IBAN par pays, pour ne pas prendre pour un IBAN un numéro suivi d'un mot ; autre pays : la suite entière
+LONGUEUR_IBAN = {"FR": 27, "MC": 27, "BE": 16, "DE": 22, "ES": 24, "IT": 27, "LU": 20, "NL": 18, "PT": 25, "CH": 21,
+                 "GB": 22, "IE": 22, "AT": 20}
+
+
+def ibans(texte: str | None) -> list[str]:
+    """IBAN lus dans un texte, sans espaces, dans l'ordre, sans doublon. Il faut la longueur du pays et une clé
+    de contrôle juste (modulo 97) : un numéro de TVA ou de contrat n'est pas pris pour un IBAN."""
+    trouves: list[str] = []
+    for m in _IBAN.finditer(texte or ""):
+        brut = re.sub(r"[^A-Z0-9]", "", m.group(0))
+        c = brut[:LONGUEUR_IBAN.get(brut[:2], len(brut))]
+        if len(c) == LONGUEUR_IBAN.get(c[:2], len(c)) and int("".join(str(int(x, 36)) for x in c[4:] + c[:4])) % 97 == 1 \
+                and c not in trouves:
+            trouves.append(c)
+    return trouves
+
+
+def iban_lisible(iban: str) -> str:
+    return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+
+
+def textes_parametres(p: dict | None) -> list[tuple[str, str]]:
+    """(emplacement, texte) de tout ce qu'un abonnement lu dans Pennylane porte de texte libre."""
+    p = p or {}
+    t = [("mention spéciale", p.get("mention")), ("texte libre", p.get("texte_libre")), ("description", p.get("description")),
+         ("objet", p.get("objet"))]
+    for l in p.get("lignes") or []:
+        t += [(f"ligne « {l.get('label', '')} »", l.get("label")), (f"ligne « {l.get('label', '')} »", l.get("description"))]
+    for x in p.get("sections") or []:
+        t += [("titre de section", x.get("title")), ("description de section", x.get("description"))]
+    return [(ou, v) for ou, v in t if v]
+
+
+def textes_corps(corps: dict) -> list[str]:
+    """Tous les textes d'un corps de création, abonnement ou facture."""
+    d = corps.get("customer_invoice_data") or corps
+    t = [d.get("special_mention"), d.get("pdf_invoice_free_text"), d.get("pdf_description"), d.get("pdf_invoice_subject")]
+    for l in d.get("invoice_lines") or []:
+        t += [l.get("label"), l.get("description")]
+    for x in d.get("invoice_line_sections") or []:
+        t += [x.get("title"), x.get("description")]
+    return [v for v in t if v]
+
+
+def lignes_bancaires(ancienne: str | None, nouvelle: str) -> list[str]:
+    """Lignes de l'ancienne mention qui portent un IBAN absent de la nouvelle, et les lignes « BIC » qui les
+    accompagnent : la console les reporte telles quelles quand elle remplace la mention par le suivi des révisions."""
+    deja = set(ibans(nouvelle))
+    lignes = [l.strip() for l in (ancienne or "").splitlines() if l.strip()]
+    if not any(set(ibans(l)) - deja for l in lignes):
+        return []
+    return [l for l in lignes if (set(ibans(l)) - deja) or (_BIC.search(l) and l not in nouvelle)]
+
+
+def controler_ibans(dossier: dict, situations: list) -> dict:
+    """IBAN portés par les textes des abonnements en cours d'une société. Ajoute un écart « IBAN » au bail dont
+    l'abonnement porte un IBAN différent de celui de la majorité, ou n'en porte pas quand les autres en portent un.
+    Retourne {"ibans": [{iban, baux}], "sans": abonnements sans IBAN dans leurs textes, "lus": abonnements regardés}."""
+    usage: dict = {}
+    lus = []
+    for s in situations:
+        if not s.courant:
+            continue
+        trouves = [i for _, v in textes_parametres(s.courant.get("parametres")) for i in ibans(v)]
+        trouves = list(dict.fromkeys(trouves))
+        lus.append((s, trouves))
+        for i in trouves:
+            usage[i] = usage.get(i, 0) + 1
+    principal = max(usage, key=lambda i: usage[i], default=None)
+    for s, trouves in lus:
+        b = s.bail
+        e = lambda gravite, titre, detail, action: s.ecarts.append(Ecart(
+            type="IBAN", gravite=gravite, dossier=dossier["code"], titre=titre, detail=detail, action=action,
+            bail_id=b["id"], bail_code=b.get("code", ""), locataire=b.get("locataire", ""), abonnement_id=s.courant["id"]))
+        if principal and not trouves:
+            e("a_traiter", "Abonnement sans IBAN, contrairement aux autres baux",
+              f"Les textes de l'abonnement n° {s.courant['id']} ne portent aucun IBAN, alors que {usage[principal]} autre(s) "
+              f"abonnement(s) de la société portent {iban_lisible(principal)}.", "Vérifier une facture de ce locataire dans Pennylane")
+        autres = [i for i in trouves if i != principal and usage[principal] > usage[i]]
+        if autres:
+            e("info", "IBAN différent de celui des autres baux",
+              f"L'abonnement n° {s.courant['id']} porte {iban_lisible(autres[0])}, contre {iban_lisible(principal)} "
+              f"pour {usage[principal]} abonnement(s) de la société.", "Vérifier l'IBAN porté sur les factures de ce locataire")
+    return {"ibans": [{"iban": iban_lisible(i), "baux": k} for i, k in sorted(usage.items(), key=lambda x: -x[1])],
+            "sans": sum(1 for _, t in lus if not t), "lus": len(lus)}
+
+
 def reference_rappel(bail: dict, revision: date) -> str:
     """Référence externe inscrite sur la facture de rappel : elle relie la facture Pennylane au bail et à la révision."""
     return f"console-{bail['dossier']}-{bail['code']}-rappel-{revision.isoformat()}"
@@ -577,16 +670,23 @@ def reprendre_lignes(modele: dict | None, bail: dict, loyer_echeance: float) -> 
     return {"lignes": lignes, "detail": detail, "motif": "", "ligne_loyer": lues[i_loyer]}
 
 
-def _reprise(modele: dict | None, repris: dict, mention: str) -> dict | None:
+def _reprise(modele: dict | None, repris: dict, mention: str, corps: dict | None = None, reportees: list | None = None) -> dict | None:
     """Ce que la proposition doit à l'abonnement existant, pour l'affichage et les contrôles."""
     if not modele:
         return None
     p = modele.get("parametres") or {}
+    dans_le_corps = {i for v in textes_corps(corps or {}) for i in ibans(v)}
+    vus: dict = {}
+    for ou, v in textes_parametres(p):
+        for i in ibans(v):
+            vus.setdefault(i, ou)
     return {"abonnement": modele["id"], "lignes": repris["lignes"] is not None, "detail": repris["detail"],
             "motif": repris["motif"], "conditions": LIBELLE_CONDITIONS.get(p.get("conditions"), p.get("conditions") or ""),
             "paiement": LIBELLE_PAIEMENT.get(p.get("paiement"), p.get("paiement") or ""),
             "prelevement": p.get("paiement") not in (None, "", "offline"), "modele_facture": p.get("modele"),
             "tva_loyer": (repris["ligne_loyer"] or {}).get("tva"),
+            "ibans": [{"iban": iban_lisible(i), "ou": ou, "repris": i in dans_le_corps} for i, ou in vus.items()],
+            "lignes_bancaires": reportees or [], "textes_lus": p.get("lignes") is not None,
             "mention_remplacee": p.get("mention") if p.get("mention") and p.get("mention") != mention else ""}
 
 
@@ -661,6 +761,9 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
         lignes, tva = repris["lignes"], repris["ligne_loyer"]["tva"] or tva
     mention = (mention_speciale(bail, debut) or p.get("mention")
                or f"Loyer indexé sur l'{bail.get('indice', '')}" + (f", révisé le {_fr(revise_le)}" if revise_le and loyer_connu else "") + ".")
+    reportees = lignes_bancaires(p.get("mention"), mention)   # l'IBAN de l'ancienne mention survit à son remplacement
+    if reportees:
+        mention += "\n" + "\n".join(reportees)
     donnees = {"currency": p.get("devise") or "EUR", "language": p.get("langue") or "fr_FR",
                "pdf_invoice_subject": p.get("objet") or f"Loyer {bail.get('local', '')}", "special_mention": mention}
     if p.get("modele"):
@@ -690,7 +793,8 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     }
     dernier = ajouter_mois(debut, pas * (count - 1)) if count else None
     return {"corps": corps, "debut": debut.isoformat(), "occurrences": count,
-            "derniere_occurrence": dernier.isoformat() if dernier else None, "reprise": _reprise(modele, repris, mention),
+            "derniere_occurrence": dernier.isoformat() if dernier else None,
+            "reprise": _reprise(modele, repris, mention, corps, reportees),
             "envoyable": bail.get("customer_id") is not None and tva is not None, "tva_connue": tva is not None,
             "loyer_connu": loyer_connu, "periode_revisee": periode_revisee, "loyer_annuel": loyer,
             "date_revision": revise_le.isoformat() if periode_revisee and revise_le else None,
@@ -748,12 +852,15 @@ def proposer_facture_rappel(bail: dict, courant: dict | None, aujourdhui: date) 
                             + ("\n" + suivi if suivi else "")),
         "invoice_lines": [ligne],
     }
+    reportees = lignes_bancaires(p.get("mention"), corps["special_mention"])
+    if reportees:
+        corps["special_mention"] += "\n" + "\n".join(reportees)
     if p.get("modele"):
         corps["customer_invoice_template_id"] = p["modele"]
     if p.get("texte_libre"):
         corps["pdf_invoice_free_text"] = p["texte_libre"]
     return {"corps": corps, "reference": reference, "date_revision": derniere.isoformat(), "echeances": len(dates),
-            "reprise": _reprise(courant, repris, "") if p else None,
+            "reprise": _reprise(courant, repris, "", corps, reportees) if p else None,
             "du": dates[0].isoformat() if dates else None, "au": dates[-1].isoformat() if dates else None,
             "ecart_par_echeance": ecart, "montant_ht": round(len(dates) * ecart, 2), "borne": fin is not None,
             "tva_connue": tva is not None, "debut": f"rappel-{derniere.isoformat()}"}
@@ -808,6 +915,7 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
         situations.append(analyser_bail(b, par_bail[b["id"]], sorted(fs, key=lambda f: f.get("date") or "", reverse=True),
                                         aujourdhui, reglages))
     produits = controler_produits(dossier, situations)
+    coordonnees = controler_ibans(dossier, situations)
     ecarts = [e for s in situations for e in s.ecarts]
     crees = liens.get("abonnements") or {}
     for a in orphelins:
@@ -830,7 +938,7 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
     ordre = {g: i for i, g in enumerate(GRAVITES)}
     ecarts.sort(key=lambda x: (ordre[x.gravite], -abs(x.montant)))
     return {
-        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives, "produits": produits,
+        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives, "produits": produits, "ibans": coordonnees,
         "attendu_annuel": attendu, "facture_annuel": facture, "ecart_annuel": round(attendu - facture, 2),
         "nb_baux": len(baux), "nb_ok": sum(1 for s in situations if s.gravite in ("ok", "info")),
         "compte": {g: sum(1 for e in ecarts if e.gravite == g) for g in GRAVITES},

@@ -1,0 +1,99 @@
+"""Coordonnées bancaires : l'IBAN porté par les textes de l'abonnement existant doit survivre à la création."""
+from tests.test_console_lot import PARAMETRES, _corps, base   # noqa: F401  (fixture)
+
+from console import ecriture, rapprochement as rp
+
+IBAN = "FR76 3000 6000 0112 3456 7890 189"          # IBAN d'exemple, clé valide
+AUTRE = "DE89 3704 0044 0532 0130 00"
+
+
+def test_lecture_des_iban():
+    assert rp.ibans(f"Règlement par virement : {IBAN} – BIC AGRIFRPP") == [IBAN.replace(" ", "")]
+    assert rp.ibans("IBAN : FR7630006000011234567890189BIC AGRIFRPP") == [IBAN.replace(" ", "")]     # mot collé à la suite
+    assert rp.ibans("FR76 3000 6000 0112 3456 7890 188") == []                  # clé fausse : ce n'est pas un IBAN
+    assert rp.ibans("ILC 2022 T4 : 126,05 – Révision au 01/04/2026") == [] and rp.ibans(None) == []
+    assert rp.ibans("TVA FR12345678901 Loyer du 01/01/2027 au 31/03/2027") == []      # un numéro de TVA n'est pas un IBAN
+    assert rp.ibans("Compte FR76 3000 6000 0112 3456 7890 189 Loyer") == [IBAN.replace(" ", "")]
+    assert rp.ibans(f"{IBAN}\n{AUTRE}\n{IBAN}") == [IBAN.replace(" ", ""), AUTRE.replace(" ", "")]
+    assert rp.iban_lisible(IBAN.replace(" ", "")) == IBAN
+    # seules les lignes bancaires de l'ancienne mention sont reportées, et rien si l'IBAN est déjà dans la nouvelle
+    ancienne = f"ILC 2019 T1 : 114,64\nVirement sur le compte {IBAN}\nBIC : AGRIFRPP"
+    assert rp.lignes_bancaires(ancienne, "Suivi des révisions") == [f"Virement sur le compte {IBAN}", "BIC : AGRIFRPP"]
+    assert rp.lignes_bancaires(ancienne, f"Suivi\n{IBAN}") == [] and rp.lignes_bancaires("BIC : AGRIFRPP", "Suivi") == []
+
+
+def test_iban_de_la_mention_reporte_dans_la_nouvelle(base):
+    mention = f"Ancienne mention saisie à la main\nIBAN : {IBAN}\nBIC : AGRIFRPP"
+    _, c, cx, _ = base(True, {**PARAMETRES, "mention": mention})
+    page = c.get("/baux/1/abonnement").text
+    donnees = _corps(page, "billing_subscriptions")["customer_invoice_data"]
+    # la mention devient le suivi des révisions, et les deux lignes bancaires sont reportées à la fin
+    assert donnees["special_mention"].startswith("ILC 2022 T4")
+    assert donnees["special_mention"].endswith(f"IBAN : {IBAN}\nBIC : AGRIFRPP")
+    assert "IBAN de l&#39;abonnement existant reconduit" in page and "reportée(s) à la fin de la nouvelle" in page
+    rappel = _corps(c.get("/baux/1/rappel").text, "customer_invoices")
+    assert rappel["special_mention"].endswith(f"IBAN : {IBAN}\nBIC : AGRIFRPP")
+
+
+def test_iban_du_texte_libre_reconduit_tel_quel(base):
+    _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
+    page = c.get("/baux/1/abonnement").text
+    assert _corps(page, "billing_subscriptions")["customer_invoice_data"]["pdf_invoice_free_text"] == f"Virement : {IBAN}"
+    assert IBAN + " (texte libre)" in page and "reportée(s)" not in page
+
+
+def test_sans_iban_dans_les_textes_la_console_le_dit(base):
+    _, c, cx, _ = base(True, PARAMETRES)
+    page = c.get("/baux/1/abonnement").text
+    assert "Aucun IBAN dans les textes de l&#39;abonnement" in page and "modèle de facture n° 77, reconduit" in page
+    assert "Coordonnées bancaires sur les factures" in c.get("/dossiers/HALLES").text
+
+
+def test_carte_de_la_societe(base):
+    _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
+    page = c.get("/dossiers/HALLES").text
+    assert "Coordonnées bancaires sur les factures" in page and IBAN + " · 1 abonnement(s)" in page
+
+
+def test_iban_perdu_bloque_la_creation():
+    # l'IBAN est sur la description d'une ligne, et les lignes ne peuvent pas être recopiées : création bloquée
+    lignes = [{**PARAMETRES["lignes"][0], "prix": "2246.77", "description": f"Virement : {IBAN}"}]
+    modele = {"id": 9, "parametres": {**PARAMETRES, "lignes": lignes}}
+    repris = rp.reprendre_lignes(modele, {"periodicite": "Mensuelle", "charges_annuelles": 1200.0}, 100.0)
+    assert repris["lignes"] is None
+    corps = {"customer_invoice_data": {"special_mention": "Suivi", "invoice_lines": [{"label": "Loyer"}]}}
+    reprise = rp._reprise(modele, repris, "Suivi", corps, [])
+    assert reprise["ibans"] == [{"iban": IBAN, "ou": "ligne « Loyer mensuel »", "repris": False}]
+    c = ecriture.controles_iban({"reprise": reprise, "corps": corps})[0]
+    assert (c.ok, c.bloquant) == (False, True) and IBAN in c.detail
+    # sur une facture de rappel, née en brouillon, l'absence est signalée sans bloquer
+    c = ecriture.controles_iban({"reprise": reprise, "corps": {"special_mention": "Rappel", "invoice_lines": []}})[0]
+    assert (c.ok, c.bloquant) == (False, False) and "brouillon" in c.detail
+
+
+def test_reponse_de_pennylane_iban_et_modele():
+    donnees = {"customer_invoice_template_id": 77, "special_mention": f"Suivi\n{IBAN}",
+               "invoice_lines": [{"raw_currency_unit_price": "100.00", "quantity": 1}]}
+    corps = {"mode": {"type": "finalized"}, "customer_invoice_data": donnees}
+    rep = lambda **k: {"mode": "finalized", "customer_invoice_data": {"currency_amount_before_tax": "100.0", **k}}
+    assert ecriture.verifier_reponse("abonnement", corps, rep()).startswith("Conforme")            # textes absents de la réponse
+    assert ecriture.verifier_reponse("abonnement", corps, rep(special_mention=f"Suivi\n{IBAN}",
+                                                               customer_invoice_template={"id": 77})).startswith("Conforme")
+    assert "IBAN" in ecriture.verifier_reponse("abonnement", corps, rep(special_mention="Suivi"))
+    assert "modèle de facture n° 12" in ecriture.verifier_reponse("abonnement", corps, rep(customer_invoice_template={"id": 12}))
+
+
+def test_synthese_des_iban_de_la_societe():
+    class S:                                                     # situation réduite à ce que le contrôle lit
+        def __init__(self, i, mention):
+            self.bail, self.ecarts = {"id": i, "code": f"B{i:02d}", "locataire": "L"}, []
+            self.courant = {"id": 100 + i, "parametres": {"mention": mention, "lignes": []}}
+    sits = [S(1, IBAN), S(2, f"Compte {IBAN}"), S(3, AUTRE), S(4, "Suivi des révisions")]
+    synthese = rp.controler_ibans({"code": "DEMO"}, sits)
+    assert synthese == {"ibans": [{"iban": IBAN, "baux": 2}, {"iban": AUTRE, "baux": 1}], "sans": 1, "lus": 4}
+    assert [[(e.gravite, e.titre) for e in s.ecarts] for s in sits] == [
+        [], [], [("info", "IBAN différent de celui des autres baux")],
+        [("a_traiter", "Abonnement sans IBAN, contrairement aux autres baux")]]
+    # aucune société n'est signalée tant qu'aucun abonnement ne porte d'IBAN : il vient alors de Pennylane
+    sans = [S(1, "Suivi"), S(2, "")]
+    assert rp.controler_ibans({"code": "DEMO"}, sans)["ibans"] == [] and not any(s.ecarts for s in sans)

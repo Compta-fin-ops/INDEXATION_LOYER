@@ -493,7 +493,7 @@ les paramètres de l'abonnement en cours (à défaut du dernier terminé) et ses
 | Modèle de facture, langue, devise, texte libre | Repris | Repris |
 | Libellé, objet, description | Repris | Propres au rappel |
 | Lignes | Recopiées à l'identique, produit compris ; seul le prix de la ligne de loyer change | Une ligne, avec l'unité, la TVA et le produit de la ligne de loyer |
-| Mention spéciale | Remplacée par le suivi des révisions | Phrase du rappel, puis suivi des révisions |
+| Mention spéciale | Remplacée par le suivi des révisions ; ses lignes bancaires (IBAN, BIC) sont reportées à la fin | Phrase du rappel, puis suivi des révisions, puis les mêmes lignes bancaires |
 | Mode de finalisation | Celui réglé pour la société, brouillon par défaut ; un mode différent de l'abonnement existant est signalé | Toujours brouillon |
 | Destinataires du courriel | Repris, en mode « finalisée et envoyée » | Sans objet |
 
@@ -502,6 +502,42 @@ ligne de charges ; la plus forte des autres est le loyer ; toute autre ligne est
 signalée. Quand la console ne peut pas désigner la ligne de loyer avec certitude (lignes non lues, aucune
 ligne égale à la provision du bail, remise, quantité différente de 1), elle ne recopie pas les lignes : elle
 construit les siennes d'après le bail et l'écrit dans les contrôles. Une remise n'est jamais reconduite.
+
+### Les coordonnées bancaires (IBAN)
+
+Le schéma de création d'un abonnement, tel que le cabinet l'a transmis, ne contient **aucun champ IBAN** ni
+compte bancaire. Un IBAN ne peut donc figurer sur une facture que de deux façons :
+
+| Où est l'IBAN | Ce que fait la console |
+|---|---|
+| Dans un texte de l'abonnement : mention spéciale, texte libre, description, libellé ou description d'une ligne, section | Elle le lit, le reconduit et le contrôle |
+| Dans Pennylane : modèle de facture ou réglages de facturation | Elle ne le voit pas. Elle reconduit le numéro du modèle de facture et le dit dans les contrôles |
+
+Les contrôles de la page de création :
+
+- « IBAN de l'abonnement existant reconduit » : chaque IBAN lu dans les textes de l'abonnement existant est
+  retrouvé dans ce qui va être créé. Quand la mention spéciale est remplacée par le suivi des révisions, les
+  lignes de l'ancienne mention qui portent l'IBAN, et celles qui parlent de BIC, sont reportées à la fin de la
+  nouvelle, telles quelles.
+- Un IBAN qui ne se retrouve pas **bloque** la création d'un abonnement. Cela n'arrive que s'il est porté par
+  une ligne ou une section et que les lignes n'ont pas pu être recopiées. Sur une facture de rappel, née en
+  brouillon, l'absence est signalée sans bloquer : l'IBAN s'ajoute sur le brouillon.
+- « Coordonnées bancaires » : aucun IBAN dans les textes. La console rappelle qu'il vient alors de Pennylane
+  et qu'il se constate sur la première facture.
+
+Après la création, la vérification du journal signale un écart si Pennylane a retenu un autre modèle de
+facture que celui demandé, ou si l'IBAN envoyé n'est pas dans les textes renvoyés.
+
+L'onglet « Baux » d'une société affiche, dans « Coordonnées bancaires sur les factures », les IBAN lus sur les
+abonnements en cours et le nombre d'abonnements qui portent chacun.
+
+| Constat sur l'abonnement en cours d'un bail | Gravité |
+|---|---|
+| Aucun IBAN dans ses textes, alors que d'autres abonnements de la société en portent un | À traiter |
+| IBAN différent de celui que porte la majorité des abonnements de la société | Information |
+
+Un IBAN est reconnu à sa longueur et à sa clé de contrôle : un numéro de TVA ou de contrat n'est pas pris pour
+un IBAN. La console ne lit ni les mandats de prélèvement, ni les comptes bancaires de Pennylane.
 
 ### Le nom de l'abonnement
 
@@ -589,6 +625,8 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
 - Le schéma permet d'imposer des **factures** en brouillon. Il ne contient aucun champ demandant que
   l'**abonnement** lui-même naisse en brouillon. Son statut de création est lu dans la réponse et affiché
   dans le journal : c'est le premier point à regarder.
+- L'**IBAN** imprimé sur la facture quand il ne figure dans aucun texte de l'abonnement : il dépend du modèle
+  de facture et des réglages de Pennylane, que la console ne lit pas. À constater sur la première facture.
 - Risque résiduel, à connaître : un abonnement créé à tort reste un objet à arrêter à la main dans Pennylane.
   En mode brouillon, ses factures seraient des brouillons ; dans tous les modes, aucune ne naît avant la date
   de début, toujours future.

@@ -39,7 +39,7 @@ from datetime import date, datetime, timedelta
 
 from . import jetons, referentiel
 from .pennylane_api import BASE_V2
-from .rapprochement import CODES_TVA, INTERVALLE_MOIS, SituationBail, _d, _eur, _fr, decalage
+from .rapprochement import CODES_TVA, INTERVALLE_MOIS, SituationBail, _d, _eur, _fr, decalage, iban_lisible, ibans
 
 MODE_IMPOSE = "awaiting_validation"          # le mode par défaut : brouillon de facture
 # les trois modes de Pennylane, dans les termes de son écran « Mode de finalisation »
@@ -274,7 +274,34 @@ def controles_reprise(proposition: dict, bail: dict) -> list[Controle]:
     if r.get("mention_remplacee"):
         c.append(Controle("Mention de l'abonnement existant remplacée par le suivi des révisions", True,
                           "Ancienne mention : " + r["mention_remplacee"].replace("\n", " / ")[:600], bloquant=False))
-    return c
+    return c + controles_iban(proposition)
+
+
+def controles_iban(proposition: dict) -> list[Controle]:
+    """L'IBAN n'est pas un champ de l'abonnement Pennylane : s'il y figure, c'est dans un texte. Tout IBAN lu dans
+    les textes de l'abonnement existant doit se retrouver dans ce qui va être créé ; sinon la création d'un
+    abonnement est bloquée. Une facture de rappel naît en brouillon : l'absence y est signalée, sans bloquer."""
+    r = proposition["reprise"]
+    abonnement = "customer_invoice_data" in proposition["corps"]
+    trouves, perdus = r.get("ibans") or [], [i for i in r.get("ibans") or [] if not i["repris"]]
+    if perdus:
+        return [Controle("IBAN de l'abonnement existant reconduit", False,
+                         " ; ".join(f"{i['iban']} ({i['ou']} de l'abonnement n° {r['abonnement']})" for i in perdus)
+                         + " : absent de ce qui va être créé. "
+                         + ("Lever d'abord ce qui empêche de recopier les lignes de l'abonnement, ou créer cette période à la main dans Pennylane."
+                            if abonnement else "À ajouter sur le brouillon dans Pennylane avant de le valider."), bloquant=abonnement)]
+    if trouves:
+        return [Controle("IBAN de l'abonnement existant reconduit", True,
+                         " ; ".join(f"{i['iban']} ({i['ou']})" for i in trouves)
+                         + (". Ligne(s) de l'ancienne mention reportée(s) à la fin de la nouvelle : " + " / ".join(r["lignes_bancaires"])[:400]
+                            if r.get("lignes_bancaires") else "."), bloquant=False)]
+    modele = (f"le modèle de facture n° {r['modele_facture']}, reconduit," if r.get("modele_facture") else
+              "le modèle de facture par défaut de la société, l'abonnement existant n'en désignant aucun,")
+    return [Controle("Coordonnées bancaires", True,
+                     f"Aucun IBAN dans les textes de l'abonnement n° {r['abonnement']}"
+                     + ("" if r.get("textes_lus") else " (ses lignes n'ont pas été lues)")
+                     + f" : s'il figure sur les factures, il vient de Pennylane ({modele} ou les réglages de facturation), "
+                     "que la console ne lit pas. À constater sur la première facture.", bloquant=False)]
 
 
 def verifier_reponse(nature: str, corps: dict, reponse: dict | None) -> str:
@@ -294,6 +321,18 @@ def verifier_reponse(nature: str, corps: dict, reponse: dict | None) -> str:
         if recu and demande and recu != demande:
             return (f"ÉCART : montant conforme, mais Pennylane a créé l'abonnement en mode « {MODES_FINALISATION.get(recu, recu).lower()} » "
                     f"pour « {MODES_FINALISATION.get(demande, demande).lower()} » demandé. À corriger dans Pennylane.")
+    envoyees = corps if nature == "facture" else corps.get("customer_invoice_data") or {}
+    demande, recu = envoyees.get("customer_invoice_template_id"), (donnees.get("customer_invoice_template") or {}).get("id")
+    if demande and recu and int(recu) != int(demande):
+        return (f"ÉCART : montant conforme, mais Pennylane a retenu le modèle de facture n° {recu} pour le n° {demande} demandé. "
+                "À corriger dans Pennylane.")
+    champs = ("special_mention", "pdf_invoice_free_text", "pdf_description")
+    if any(k in donnees for k in champs):                # la réponse porte ces textes : les IBAN envoyés y sont-ils ?
+        relus = {i for k in champs for i in ibans(donnees.get(k))}
+        manquants = [i for k in champs for i in ibans(envoyees.get(k)) if i not in relus]
+        if manquants:
+            return (f"ÉCART : montant conforme, mais l'IBAN {iban_lisible(manquants[0])} envoyé n'est pas dans ce que Pennylane a créé. "
+                    "À corriger dans Pennylane.")
     return f"Conforme : Pennylane a créé {_eur(relu)} hors taxes, montant envoyé."
 
 

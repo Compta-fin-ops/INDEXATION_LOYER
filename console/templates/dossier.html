@@ -26,6 +26,16 @@
   </dl>
 </div>
 {% endif %}
+{% set c = a.ibans %}{% if c and c.lus %}
+<div class="carte" id="ibans">
+  <h2>Coordonnées bancaires sur les factures</h2>
+  <p class="petit discret" style="margin-top: 0">IBAN lus dans les textes des abonnements en cours de cette société : mention spéciale, texte libre, description, lignes. L'abonnement Pennylane n'a pas de champ IBAN : s'il n'est dans aucun texte, il vient du modèle de facture ou des réglages de Pennylane, que la console ne lit pas.</p>
+  <dl class="fiche">
+    {% for x in c.ibans %}<dt>{{ 'IBAN' if loop.first else 'Autre IBAN' }}</dt><dd{% if not loop.first %} class="negatif"{% endif %}>{{ x.iban }} · {{ x.baux }} abonnement(s)</dd>{% endfor %}
+    {% if c.sans %}<dt>Sans IBAN</dt><dd class="{{ 'negatif' if c.ibans else 'discret' }}">{{ c.sans }} abonnement(s) sans IBAN dans leurs textes{{ ' : voir l’état des baux concernés' if c.ibans else ' : à constater sur une facture dans Pennylane' }}</dd>{% endif %}
+  </dl>
+</div>
+{% endif %}
 <div class="carte">
   <h2>Éditions</h2>
   <p style="margin: 0 0 8px"><a class="fort" href="/dossiers/{{ d.code }}/situation-loyers.pdf">Situation des loyers à ce jour</a>, pour le gérant : loyers réindexés sur douze mois avec l'ancien et le nouveau loyer, réindexations à venir avec ou sans indice publié, chacune datée.</p>

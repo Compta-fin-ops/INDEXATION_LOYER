@@ -40,7 +40,7 @@ TYPES = {
     "REVISION_NON_REPERCUTEE": "Révision non répercutée", "TERME_ECHU": "Abonnement à terme échu",
     "SANS_ABONNEMENT": "Bail sans abonnement", "ECHEANCE_MANQUANTE": "Échéance non facturée",
     "DOUBLON": "Abonnements en doublon", "IMPAYE": "Impayé", "MONTANT": "Montant à vérifier",
-    "PRODUIT": "Produit de facturation", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
+    "PRODUIT": "Produit de facturation", "IBAN": "Coordonnées bancaires", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
     "FACTURE_BROUILLON": "Facture en brouillon", "ABONNEMENT_BROUILLON": "Abonnement en brouillon",
     "PERIODICITE": "Périodicité différente", "ORPHELIN": "Abonnement sans bail",
     "INDICE_ATTENDU": "Indice attendu", "GEL": "Révision gelée", "FIN_BAIL": "Terme du bail", "DEMARRAGE": "Abonnement programmé",
