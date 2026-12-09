@@ -54,7 +54,7 @@ def test_connexion_temoin_et_deconnexion(base):
     assert stocke and all(jeton not in e for (e,) in stocke)                  # le jeton de session n'est pas en base
     mdp = cx.execute("SELECT mot_de_passe FROM utilisateurs").fetchone()["mot_de_passe"]
     assert mdp.startswith("scrypt$") and MOT_DE_PASSE not in mdp
-    assert c.get("/baux/1").status_code == 200 and "Test administrateur" in c.get("/").text
+    assert c.get("/baux/1").status_code == 200 and "Test administrateur" in c.get("/baux").text
     assert c.post("/deconnexion", follow_redirects=False).headers["location"] == "/connexion"
     assert c.get("/baux/1", follow_redirects=False).status_code == 303
     # un jeton volé avant la déconnexion ne vaut plus rien

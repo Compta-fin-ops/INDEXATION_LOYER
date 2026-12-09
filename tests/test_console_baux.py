@@ -159,7 +159,7 @@ def test_base_reelle_jamais_ecrasee_et_sauvegarde(console, tmp_path):
     assert cx.execute("SELECT COUNT(*) AS n FROM baux").fetchone()["n"] == 1
     copie = db.sauvegarder(cx, tmp_path / "sauvegardes")
     assert db.connecter(copie).execute("SELECT locataire FROM baux").fetchone()["locataire"] == "Boulangerie Martin"
-    assert "Données simulées" not in c.get("/").text                        # un dossier réel : plus de bandeau de simulation
+    assert "Données simulées" not in c.get("/baux").text                        # un dossier réel : plus de bandeau de simulation
     assert c.post("/actions/synchroniser", follow_redirects=False).status_code == 303      # sans jeton : rien n'est lu, rien ne casse
     assert cx.execute("SELECT COUNT(*) AS n FROM synchros").fetchone()["n"] == 0
 
@@ -368,15 +368,15 @@ def test_reprise_d_un_bail_en_cours(console, indices):
 def test_accueil_suit_chaque_reindexation(console, indices):
     """La page d'accueil (baux par société) suit la réindexation : indice attendu, publié, courrier, abonnement suivant."""
     c, cx, bail_id, _ = console
-    accueil = c.get("/").text
+    accueil = c.get("/baux").text
     assert "Baux par société" in accueil and "Tableau de bord" not in accueil and "Loyers facturés" not in accueil
-    page = c.get("/?periode=annee_suivante").text
+    page = c.get("/baux?periode=annee_suivante").text
     assert "01/04/2027" in page and "ILC 2026 T4" in page and "Indice attendu" in page
-    assert "Aucun bail ne correspond" in c.get("/?periode=annee_suivante&indice=publie").text
+    assert "Aucun bail ne correspond" in c.get("/baux?periode=annee_suivante&indice=publie").text
     # l'indice paraît : nouveau loyer, courrier à éditer, abonnement à créer
     insee.ecrire_cache([insee.Observation("ILC", "001532540", t, v, "A", "2026-12-20", "TEST", "2026-12-21")
                         for t, v in {**ILC, "2026-T4": 139.00}.items()], indices)
-    page = c.get("/?periode=annee_suivante&indice=publie").text
+    page = c.get("/baux?periode=annee_suivante&indice=publie").text
     assert "Indice publié" in page and "26\u202f465,70" in page                     # 26 140,11 × 139,00 / 137,29
     assert f'/baux/{bail_id}/revisions/4/courrier.pdf' in page and "Abonnement suivant à créer" in page
     c.post(f"/baux/{bail_id}/revisions/4", data={"decision": "Appliquer", "courrier_le": "2026-12-22"})
@@ -384,11 +384,11 @@ def test_accueil_suit_chaque_reindexation(console, indices):
         cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
                       VALUES (?, 'HALLES', 4242, 'Loyer', ?, 'awaiting_validation', ?, ?, 'monthly', 1, 2278.34)""", (ident, statut, debut, fin))
     cx.commit()
-    page = c.get("/?periode=annee_suivante").text
+    page = c.get("/baux?periode=annee_suivante").text
     assert "courrier envoyé le 22/12/2026" in page and "Suivant créé" in page and "Abonnement suivant à créer" not in page
     # une révision gelée
     c.post(f"/baux/{bail_id}/revisions/4", data={"decision": "Geler – sans rattrapage", "commentaire": "accord 2027"})
-    assert "Gel décidé" in c.get("/?periode=annee_suivante").text
+    assert "Gel décidé" in c.get("/baux?periode=annee_suivante").text
 
 
 def test_courriers_en_lot_et_etat_annuel(console, indices):

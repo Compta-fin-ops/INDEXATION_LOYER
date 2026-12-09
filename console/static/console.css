@@ -170,3 +170,12 @@ table.chaine td:nth-child(n+4) { min-width: 130px; }
 table.chaine label.case { display: inline-flex; gap: 6px; align-items: center; }
 table.chaine td:nth-child(2) { min-width: 170px; }
 table.chaine .motif { color: var(--rouge); margin-top: 2px; }
+
+/* Mode de finalisation : toujours visible, de plus en plus fort à mesure qu'il supprime la relecture */
+.tuiles.deux-tuiles { grid-template-columns: repeat(2, minmax(190px, 1fr)); }
+.mode-finalisation { border: 2px solid var(--vert); background: var(--vert-doux); color: var(--texte, inherit); border-radius: var(--rayon); padding: 12px 16px; margin: 0 0 16px; display: grid; gap: 4px; }
+.mode-finalisation .titre { font-weight: 700; font-size: 16px; color: var(--vert); }
+.mode-finalisation.finalized { border-color: var(--ambre); background: var(--ambre-doux); } .mode-finalisation.finalized .titre { color: var(--ambre); }
+.mode-finalisation.email { border-color: var(--rouge); background: var(--rouge-doux); } .mode-finalisation.email .titre { color: var(--rouge); }
+label.choix-mode { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; }
+label.choix-mode input { margin-top: 4px; }

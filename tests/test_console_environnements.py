@@ -27,7 +27,7 @@ def production(tmp_path):
 
 def test_copie_vers_le_test_et_marquage(production):
     prod, c, test = production
-    assert "base de production" in c.get("/").text and "Base de test" not in c.get("/").text
+    assert "base de production" in c.get("/baux").text and "Base de test" not in c.get("/baux").text
     bilan = db.copier_vers_test(prod, test)
     assert (bilan["dossiers"], bilan["baux"], bilan["pieces"], bilan["utilisateurs"]) == (1, 1, 1, 1)
     assert db.environnement(db.connecter(test)) == "test" and db.environnement(db.connecter(prod)) == "production"
@@ -286,7 +286,7 @@ def test_resultat_de_la_lecture_de_pennylane_visible(production, monkeypatch):
     monkeypatch.delenv("PENNYLANE_TOKEN_HALLES", raising=False)
     monkeypatch.setattr(pennylane_api.urllib.request, "urlopen", lambda *a, **k: pytest.fail("appel sans jeton"))
     c.post("/actions/synchroniser")
-    assert "en échec" not in c.get("/").text and db.connecter(prod).execute("SELECT COUNT(*) AS n FROM synchros").fetchone()["n"] == 0
+    assert "en échec" not in c.get("/baux").text and db.connecter(prod).execute("SELECT COUNT(*) AS n FROM synchros").fetchone()["n"] == 0
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-de-test-suffisamment-long")
     monkeypatch.setattr(pennylane_api.time, "sleep", lambda s: None)
 
@@ -299,7 +299,7 @@ def test_resultat_de_la_lecture_de_pennylane_visible(production, monkeypatch):
     assert r.headers["location"] == "/dossiers/HALLES"                       # retour à la page d'où l'on a cliqué
     page = c.get("/dossiers/HALLES").text
     assert "en échec" in page and "403 sur /customer_invoices" in page and "requires scope customer_invoices" in page
-    assert "Lecture de Pennylane en échec pour" in c.get("/").text
+    assert "Lecture de Pennylane en échec pour" in c.get("/baux").text
     abonnement = {"id": 501, "status": "in_progress", "mode": "awaiting_validation", "start": "2026-01-01", "finish": None,
                   "next_occurrence": "2026-12-01", "prev_occurrence": "2026-11-01", "label": "Loyer", "customer": {"id": 77, "url": "x"},
                   "recurring_rule": {"rule_type": "monthly", "interval": 1, "count": None},

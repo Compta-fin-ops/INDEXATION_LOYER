@@ -177,13 +177,13 @@ def test_simulation_deterministe_et_coherente(base_demo):
 
 def test_pages_et_api(base_demo):
     c = client_connecte(creer_app(base_demo, AUJ), base_demo)
-    accueil = c.get("/")
+    accueil = c.get("/baux")
     assert accueil.status_code == 200 and "Données simulées" in accueil.text and "SCI du Parc" in accueil.text
-    for url in ("/?filtre=regulariser", "/dossiers/PARC"):
+    for url in ("/baux?filtre=regulariser", "/dossiers/PARC"):
         assert c.get(url).status_code == 200, url
     assert c.get("/dossiers/INCONNU").status_code == 404 and c.get("/baux/99999").status_code == 404
     assert c.get("/ecarts").status_code == 404 and c.get("/echeancier").status_code == 404           # pages retirées
-    regulariser = c.get("/?filtre=regulariser").text
+    regulariser = c.get("/baux?filtre=regulariser").text
     assert "Sans bail</span>" in regulariser and "Créer le bail à partir de cet abonnement" in regulariser
     s = c.get("/api/synthese").json()
     assert s["nb_baux"] == 78 and len(s["dossiers"]) == 10 and s["attendu"] > s["facture"]
@@ -228,7 +228,7 @@ def test_page_des_baux_par_societe_filtres_et_recherche(tmp_path):
     nb = db.connecter(chemin).execute("SELECT COUNT(*) FROM baux").fetchone()[0]
     assert f"{nb} bail/baux affiché(s)" in page and page.count('<details class="carte societe"') == 10
     assert '<details class="carte societe" open' not in page                  # repliées par défaut
-    assert "Ouvrir la société" in page and "Clients Pennylane" in page and "/baux/1/modifier" in page and c.get("/").text.count('<details class="carte societe"') == 10
+    assert "Ouvrir la société" in page and "Clients Pennylane" in page and "/baux/1/modifier" in page and c.get("/baux").text.count('<details class="carte societe"') == 10
     corriger = c.get("/baux?filtre=corriger").text
     compte = int(page.split('À corriger</div><div class="valeur">')[1].split("<")[0])
     assert compte > 0 and f"{compte} bail/baux affiché(s)" in corriger and '<details class="carte societe" open' in corriger
@@ -240,21 +240,22 @@ def test_page_des_baux_par_societe_filtres_et_recherche(tmp_path):
     assert recherche.count('<details class="carte societe"') == 1 and "SCI des Halles" in recherche
     assert "Aucun bail ne correspond" in c.get("/baux?q=zzzz-introuvable").text
     # réindexation dans la période choisie, et disponibilité de son indice
-    annee = c.get("/?periode=annee").text
+    annee = c.get("/baux?periode=annee").text
     n_annee = int(annee.split(" bail/baux affiché(s)")[0].rsplit(">", 1)[1])
     assert 0 < n_annee < nb and "Réindexations du 01/01/2026 au 31/12/2026" in annee and "Réindexation de la période" in annee
-    mois = c.get("/?periode=mois").text
+    mois = c.get("/baux?periode=mois").text
     assert "du 01/11/2026 au 30/11/2026" in mois
-    publie = c.get("/?periode=annee&indice=publie").text
-    attendu = c.get("/?periode=annee&indice=attendu").text
+    publie = c.get("/baux?periode=annee&indice=publie").text
+    attendu = c.get("/baux?periode=annee&indice=attendu").text
     n = lambda page: int(page.split(" bail/baux affiché(s)")[0].rsplit(">", 1)[1])
     assert n(publie) + n(attendu) == n_annee and "Indice attendu</span>" not in publie
-    perso = c.get("/?periode=perso&du=2027-01-01&au=2027-03-31").text
+    perso = c.get("/baux?periode=perso&du=2027-01-01&au=2027-03-31").text
     assert "du 01/01/2027 au 31/03/2027" in perso and 'name="du" value="2027-01-01"' in perso
-    assert c.get("/?periode=perso&du=pas-une-date").status_code == 200            # date illisible : filtre ignoré
+    assert c.get("/baux?periode=perso&du=pas-une-date").status_code == 200            # date illisible : filtre ignoré
     # les filtres se combinent, et les tuiles les conservent
-    combine = c.get("/?filtre=preparer&periode=trimestre&indice=publie").text
-    assert "periode=trimestre" in combine.split('class="tuiles"')[1].split("</div>\n</div>")[0]
+    combine = c.get("/baux?filtre=corriger&periode=trimestre&indice=publie").text
+    tuiles = combine.split('class="tuiles deux-tuiles"')[1].split("</div>\n</div>")[0]
+    assert "periode=trimestre" in tuiles and "Réindexations à préparer" not in tuiles and "En attente d'indice" not in tuiles
 
 
 def test_controles_d_enchainement_client_tva_mode_et_sortie():
@@ -327,10 +328,11 @@ def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
     chemin = tmp_path / "demo.sqlite"
     simulation.charger_demo(db.connecter(chemin), AUJ)
     c = client_connecte(creer_app(chemin, AUJ), chemin)
-    accueil = c.get("/").text
+    accueil = c.get("/baux").text
     menu = accueil.split("</nav>")[0]
-    for lien in ('href="/reindexations"', 'href="/envois"', 'href="/reglages"'):
+    for lien in ('href="/"', 'href="/baux"', 'href="/envois"', 'href="/reglages"'):
         assert lien in menu
+    assert menu.index("Réindexations") < menu.index(">Baux<") and "<h1>Réindexations</h1>" in c.get("/").text   # on ouvre sur le pilotage
     assert "/courriers" not in menu and "/creations" not in menu               # deux étapes de la page « Réindexations »
     # la page « Réindexations » : une ligne par révision, les étapes en tuiles, l'action en lot à son étape
     page = c.get("/reindexations").text

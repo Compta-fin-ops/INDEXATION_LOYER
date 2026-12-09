@@ -4,6 +4,7 @@
   {% if c.pret %}{% if etape == 'creer' %}<label class="case"><input type="checkbox" name="choix" value="{{ c.cle }}" aria-label="Créer"{{ ' checked' if not c.avertissements }}> {% endif %}<span class="pastille a_traiter">À créer</span>{% if etape == 'creer' %}</label>{% endif %}
   {% else %}<span class="pastille bloquant">Bloqué</span>{% endif %}
   <span class="fort">{{ c.montant | eur2 }}</span>{% if c.simule %} <span class="pastille neutre">simulé</span>{% endif %}
+  {% if c.mode != 'awaiting_validation' %}<div><span class="pastille bloquant">{{ 'Finalisée et envoyée' if c.mode == 'email' else 'Finalisée' }}, sans relecture</span></div>{% endif %}
   <div class="discret">{{ c.periode }} · <a href="/baux/{{ l.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">détail</a></div>
   {% for k in c.bloquants %}<div class="motif">{{ k.detail or k.libelle }}</div>{% endfor %}
   {% if c.pret and etape == 'creer' %}{% for k in c.avertissements %}<div class="discret">! {{ k.libelle }}{% if k.detail %} : {{ k.detail }}{% endif %}</div>{% endfor %}
@@ -14,6 +15,7 @@
 <p class="sous-titre">Toutes les sociétés, une ligne par réindexation : celles dont l'indice se fait attendre, celles à venir sous {{ horizon }} jours, et tout ce qui reste à créer dans Pennylane. Chaque ligne avance de gauche à droite.</p>
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}.</div>{% endfor %}
 {% if resultats is not none %}
 <div class="carte">
   <h2>Résultat du lot {{ lot }}</h2>
@@ -47,7 +49,7 @@
     <select name="horizon" onchange="this.form.requestSubmit()">{% for h in (30, 60, 90, 180, 365) %}<option value="{{ h }}"{{ ' selected' if h == horizon }}>{{ h }} jours</option>{% endfor %}</select></label>
   <button type="submit">Afficher</button>
   <span class="espace"></span>
-  <span class="discret petit">{{ lignes | length }} ligne(s) sur {{ nb_total }}{% if etape or dossier %} · <a href="/reindexations">tout afficher</a>{% endif %}</span>
+  <span class="discret petit">{{ lignes | length }} ligne(s) sur {{ nb_total }}{% if etape or dossier %} · <a href="/">tout afficher</a>{% endif %}</span>
 </form>
 
 {% if etape == 'creer' %}<form method="post" action="/creations">{% elif etape == 'courrier' and nb_courriers %}<form method="post" action="/courriers">
@@ -106,6 +108,7 @@
 {% if etape == 'creer' and nb_prets %}
 <div class="carte">
   <h2>Confirmation</h2>
+  {% for m in sans_relecture %}<div class="mode-finalisation {{ m }}"><div class="titre">Dans ce lot : des abonnements en mode « {{ MODES_FINALISATION[m] | lower }} »</div><div>{{ EFFET_MODE[m] }} Ces lignes portent la pastille rouge « sans relecture ».</div></div>{% endfor %}
   <div class="confirmation">
     <label><span>Pour confirmer, saisir le nombre de créations cochées<span id="compte" class="fort"></span></span>
       <input type="text" name="confirmation" autocomplete="off" inputmode="numeric" required></label>

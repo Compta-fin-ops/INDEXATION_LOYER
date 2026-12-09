@@ -2,7 +2,7 @@
 {% block titre %}Pennylane · {{ d.nom }} · Console des loyers{% endblock %}
 {% block contenu %}
 {{ S.entete(d, onglet, collectes) }}
-<p class="discret petit" style="margin: -4px 0 14px">Deux jetons, générés dans Pennylane (« Paramètres entreprise », « Connectivité », onglet « Développeurs ») : un jeton de lecture, pour suivre la facturation ; un jeton d'écriture, distinct, pour créer des abonnements et des factures en brouillon. Sans jeton d'écriture, la console reste en lecture seule pour cette société.</p>
+<p class="discret petit" style="margin: -4px 0 14px">Deux jetons, générés dans Pennylane (« Paramètres entreprise », « Connectivité », onglet « Développeurs ») : un jeton de lecture, pour suivre la facturation ; un jeton d'écriture, distinct, pour créer des abonnements et des factures de rappel. Sans jeton d'écriture, la console reste en lecture seule pour cette société.</p>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 <div class="deux">
@@ -23,7 +23,7 @@
   </div>
   <div class="carte">
     <h2>Jeton d'écriture</h2>
-    <p style="margin-top: 0">{% if source_ecriture == 'coffre' %}<span class="pastille ok">Enregistré</span> dans le {{ nom_coffre }}, sur ce poste : la console peut créer des abonnements et des factures en brouillon dans ce dossier.
+    <p style="margin-top: 0">{% if source_ecriture == 'coffre' %}<span class="pastille ok">Enregistré</span> dans le {{ nom_coffre }}, sur ce poste : la console peut créer des abonnements et des factures de rappel dans ce dossier.
       {% elif source_ecriture == 'environnement' %}<span class="pastille ok">Fourni</span> par la variable d'environnement <code>{{ d.variable_jeton }}_ECRITURE</code>.
       {% else %}<span class="pastille neutre">Absent</span> La console reste en lecture seule pour ce dossier.{% endif %}</p>
     {% if utilisateur.role == 'administrateur' and coffre %}
@@ -38,6 +38,22 @@
     {% elif not coffre %}<p class="discret petit" style="margin-bottom: 0">Cette machine n'a pas de coffre utilisable : le dépôt se fait sur le poste du cabinet.</p>
     {% else %}<p class="discret petit" style="margin-bottom: 0">Le dépôt d'un jeton est réservé à un administrateur.</p>{% endif %}
   </div>
+</div>
+{% set mode = d.mode_finalisation if d.mode_finalisation in MODES_FINALISATION else 'awaiting_validation' %}
+<div class="carte">
+  <h2>Mode de finalisation des abonnements créés par la console</h2>
+  <div class="mode-finalisation {{ mode }}"><div class="titre">Réglage en vigueur : {{ MODES_FINALISATION[mode] | lower }}</div><div>{{ EFFET_MODE[mode] }}</div></div>
+  {% if utilisateur.role == 'administrateur' %}
+  <form method="post" action="/dossiers/{{ d.code }}/mode-finalisation">
+    <p class="petit fort" style="margin: 0 0 6px">L'abonnement crée :</p>
+    {% for k, libelle in MODES_FINALISATION.items() %}
+    <label class="choix-mode"><input type="radio" name="mode" value="{{ k }}"{{ ' checked' if k == mode }}> <span><span class="fort">{{ libelle }}</span><br><span class="discret petit">{{ EFFET_MODE[k] }}</span></span></label>
+    {% endfor %}
+    <label class="choix-mode"><input type="checkbox" name="confirme" value="oui"> <span class="petit">Pour « facture finalisée » ou « finalisée et envoyée » : je confirme que les factures des abonnements créés pour cette société partiront sans relecture.</span></label>
+    <p class="actions" style="margin-top: 10px"><button type="submit">Enregistrer le mode</button></p>
+  </form>
+  {% else %}<p class="discret petit" style="margin-bottom: 0">Le choix du mode est réservé à un administrateur.</p>{% endif %}
+  <p class="discret petit" style="margin: 10px 0 0">Le mode vaut pour les abonnements que la console créera ensuite pour cette société ; il ne change rien aux abonnements existants. Le mode « finalisée et envoyée » demande un modèle de courriel configuré dans les paramètres de la société, dans Pennylane. Une facture de rappel est toujours créée en brouillon.</p>
 </div>
 <div class="deux">
   <div class="carte">

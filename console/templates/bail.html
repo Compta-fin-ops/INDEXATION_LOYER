@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "_ecart.html" as E with context %}
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
-<div class="fil"><a href="/">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
+<div class="fil"><a href="/baux">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
 <div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1><a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></div>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
 <nav class="onglets">

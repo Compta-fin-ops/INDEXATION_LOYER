@@ -1,11 +1,14 @@
-"""Les deux seules écritures de la console dans Pennylane : créer un abonnement, créer une facture en brouillon.
+"""Les deux seules écritures de la console dans Pennylane : créer un abonnement, créer une facture de rappel en brouillon.
 
 Règle de construction : ne rien faire qui puisse mettre des données en danger.
   - La console ne contient aucun code de modification, d'arrêt ni de suppression. Elle ne sait que
     CRÉER : un abonnement nouveau, ou une facture nouvelle. Les données existantes ne sont jamais touchées.
-  - Tout ce qu'elle crée reste à valider dans Pennylane : les factures d'un abonnement naissent en
-    brouillon (mode « awaiting_validation » imposé ici, réglable nulle part), une facture de rappel
-    est créée avec `draft: true` imposé de même.
+  - Par défaut, tout ce qu'elle crée reste à valider dans Pennylane : les factures d'un abonnement naissent
+    en brouillon (mode « awaiting_validation »), une facture de rappel est créée avec `draft: true`, toujours.
+  - Le mode de finalisation des factures d'un abonnement se règle société par société, par un administrateur :
+    brouillon de facture (défaut), facture finalisée, facture finalisée et envoyée. Hors brouillon, les factures
+    de l'abonnement partent SANS relecture : le mode est affiché à chaque création et inscrit au journal, et le
+    corps envoyé doit porter le mode réglé pour la société, sinon l'envoi est refusé.
   - L'écriture est désactivée par défaut, dossier par dossier. Elle n'existe que pour un dossier doté d'un jeton
     d'écriture, distinct du jeton de lecture, déposé par un administrateur depuis l'onglet « Connexion
     Pennylane » de la société (rangé dans le coffre du système sous le nom du jeton de lecture suivi de _ECRITURE).
@@ -38,7 +41,17 @@ from . import jetons, referentiel
 from .pennylane_api import BASE_V2
 from .rapprochement import CODES_TVA, INTERVALLE_MOIS, SituationBail, _d, _eur, _fr, decalage
 
-MODE_IMPOSE = "awaiting_validation"
+MODE_IMPOSE = "awaiting_validation"          # le mode par défaut : brouillon de facture
+# les trois modes de Pennylane, dans les termes de son écran « Mode de finalisation »
+MODES_FINALISATION = {"awaiting_validation": "Un brouillon de facture", "finalized": "Une facture finalisée",
+                      "email": "Une facture finalisée et envoyée"}
+EFFET_MODE = {
+    "awaiting_validation": "Chaque facture naît en brouillon : elle se relit et se valide dans Pennylane avant tout envoi au locataire.",
+    "finalized": "Chaque facture est finalisée à sa date, sans relecture. Elle n'est pas envoyée par Pennylane. "
+                 "Une facture finalisée ne se supprime pas : elle se corrige par un avoir.",
+    "email": "Chaque facture est finalisée et envoyée par courriel au locataire à sa date, sans relecture. "
+             "Une facture finalisée ne se supprime pas : elle se corrige par un avoir.",
+}
 VARIATION_MAX = 0.15              # écart toléré avec le montant de l'abonnement précédent
 FRAICHEUR_MAX = timedelta(hours=24)
 MOIS_PAR_AN = 12                  # un abonnement ne couvre jamais plus d'une période d'indexation du bail : 1, 2 ou 3 ans
@@ -84,6 +97,25 @@ def imposer_brouillon(corps: dict) -> dict:
     return {**corps, "mode": {"type": MODE_IMPOSE}}
 
 
+def mode_du_dossier(dossier: dict | None) -> str:
+    """Mode de finalisation réglé pour la société. Toute valeur absente ou inconnue vaut brouillon."""
+    mode = (dossier or {}).get("mode_finalisation")
+    return mode if mode in MODES_FINALISATION else MODE_IMPOSE
+
+
+def corps_du_mode(mode: str, destinataires: list[str] | tuple = ()) -> dict:
+    """Objet `mode` de « Create a billing subscription ». Le mode « email » exige `email_settings` ; sans
+    destinataires, Pennylane utilise ceux de la fiche du client (c'est ce que dit son schéma)."""
+    if mode == "email":
+        return {"type": "email", "email_settings": {"recipients": list(destinataires)} if destinataires else {}}
+    return {"type": mode if mode in MODES_FINALISATION else MODE_IMPOSE}
+
+
+def imposer_mode(corps: dict, dossier: dict | None, destinataires: list[str] | tuple = ()) -> dict:
+    """Retourne le corps avec le mode de finalisation réglé pour la société, quoi qu'il contienne."""
+    return {**corps, "mode": corps_du_mode(mode_du_dossier(dossier), destinataires)}
+
+
 def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list[dict], aujourdhui: date,
               simulation: bool, maintenant: datetime | None = None) -> list[Controle]:
     """Tous les contrôles préalables à la création. Un seul contrôle bloquant en échec interdit l'envoi."""
@@ -107,8 +139,25 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
 
     c.append(Controle("Client Pennylane identifié", isinstance(corps.get("customer_id"), int),
                       f"customer_id = {corps.get('customer_id')}"))
-    c.append(Controle("Factures générées en brouillon", corps.get("mode") == {"type": MODE_IMPOSE},
-                      "Mode imposé : chaque facture devra être validée dans Pennylane avant tout envoi au locataire."))
+    mode = mode_du_dossier(dossier)
+    c.append(Controle("Mode de finalisation : " + MODES_FINALISATION[mode].lower(), (corps.get("mode") or {}).get("type") == mode,
+                      EFFET_MODE[mode] if (corps.get("mode") or {}).get("type") == mode else
+                      "Le corps ne porte pas le mode réglé pour la société : recharger la page."))
+    mode_courant = (sit.courant or {}).get("mode")
+    if mode_courant in MODES_FINALISATION and mode_courant != mode:
+        c.append(Controle("Même mode de finalisation que l'abonnement en cours", False,
+                          f"L'abonnement n° {sit.courant['id']} est réglé sur « {MODES_FINALISATION[mode_courant].lower()} », "
+                          f"celui-ci le sera sur « {MODES_FINALISATION[mode].lower()} ». Le mode se règle dans l'onglet "
+                          "« Connexion Pennylane » de la société.", bloquant=False))
+    if mode == "email":
+        destinataires = proposition.get("destinataires") or []
+        connu = proposition.get("courriel_client") or ""
+        c.append(Controle("Destinataires du courriel connus", bool(destinataires or connu),
+                          ("Repris de l'abonnement existant : " + ", ".join(destinataires) + ".") if destinataires else
+                          (f"Aucun destinataire sur l'abonnement existant : Pennylane utilisera ceux de la fiche du client ({connu} d'après la dernière lecture)."
+                           if connu else
+                           "La console ne connaît aucun courriel pour ce client : Pennylane utilisera ceux de sa fiche. "
+                           "Vérifier la fiche du client dans Pennylane avant de créer."), bloquant=False))
     c.append(Controle("Début strictement postérieur à aujourd'hui", bool(debut and debut > aujourdhui),
                       f"Début le {_fr(debut)} : rien n'est généré avant cette date, ce qui laisse le temps de vérifier."))
     count = regle.get("count")
@@ -233,9 +282,15 @@ def verifier_reponse(nature: str, corps: dict, reponse: dict | None) -> str:
         relu = round(float(donnees.get("currency_amount_before_tax")), 2)
     except (TypeError, ValueError):
         return "Montant non relu : la réponse de Pennylane ne le porte pas. À contrôler dans Pennylane."
-    if abs(relu - envoye) <= 0.01:
-        return f"Conforme : Pennylane a créé {_eur(relu)} hors taxes, montant envoyé."
-    return f"ÉCART : Pennylane a créé {_eur(relu)} hors taxes pour {_eur(envoye)} envoyés. À corriger dans Pennylane avant de valider."
+    if abs(relu - envoye) > 0.01:
+        return f"ÉCART : Pennylane a créé {_eur(relu)} hors taxes pour {_eur(envoye)} envoyés. À corriger dans Pennylane avant de valider."
+    if nature != "facture":                              # le mode de finalisation créé est-il celui demandé ?
+        demande, recu = (corps.get("mode") or {}).get("type"), (reponse or {}).get("mode")
+        recu = recu if isinstance(recu, str) else (recu or {}).get("type")
+        if recu and demande and recu != demande:
+            return (f"ÉCART : montant conforme, mais Pennylane a créé l'abonnement en mode « {MODES_FINALISATION.get(recu, recu).lower()} » "
+                    f"pour « {MODES_FINALISATION.get(demande, demande).lower()} » demandé. À corriger dans Pennylane.")
+    return f"Conforme : Pennylane a créé {_eur(relu)} hors taxes, montant envoyé."
 
 
 def parametres_du_corps(corps: dict) -> dict:
@@ -247,6 +302,7 @@ def parametres_du_corps(corps: dict) -> dict:
             "objet": d.get("pdf_invoice_subject", ""), "texte_libre": d.get("pdf_invoice_free_text", ""),
             "description": d.get("pdf_description", ""), "mention": d.get("special_mention", ""), "remise": None,
             "sections": d.get("invoice_line_sections", []),
+            "destinataires": ((corps.get("mode") or {}).get("email_settings") or {}).get("recipients") or [],
             "lignes": [{"label": l["label"], "unit": l.get("unit", ""), "quantite": float(l.get("quantity", 1)),
                         "prix": l["raw_currency_unit_price"], "tva": l.get("vat_rate", ""), "description": l.get("description", ""),
                         "produit": l.get("product_id"), "section": l.get("section_rank"), "remise": l.get("discount"),
@@ -315,9 +371,12 @@ def _poster(dossier: dict, chemin: str, corps: dict, timeout: int = 60) -> tuple
 
 
 def creer_dans_pennylane(dossier: dict, corps: dict, timeout: int = 60) -> tuple[str, int | None, dict | None, str]:
-    """Crée un abonnement (POST /billing_subscriptions) dont les factures naîtront en brouillon."""
-    if corps.get("mode") != {"type": MODE_IMPOSE}:
-        raise PermissionError("Envoi refusé : seul le mode brouillon est autorisé")
+    """Crée un abonnement (POST /billing_subscriptions). Le mode de finalisation du corps doit être celui réglé
+    pour la société : brouillon par défaut."""
+    mode = corps.get("mode") or {}
+    if mode.get("type") != mode_du_dossier(dossier) or mode != corps_du_mode(
+            mode.get("type"), (mode.get("email_settings") or {}).get("recipients") or ()):
+        raise PermissionError("Envoi refusé : le mode de finalisation du corps n'est pas celui réglé pour la société")
     return _poster(dossier, "/billing_subscriptions", corps, timeout)
 
 

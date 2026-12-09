@@ -150,7 +150,9 @@ def test_lecture_des_lignes_d_abonnement_conforme_au_schema():
                                   "special_mention": "ILC 2019 T1 : 114,64"}})
     assert a["parametres"] == {"conditions": "30_days_end_of_month", "paiement": "offline", "devise": "EUR", "langue": "fr_FR",
                                "modele": 9, "objet": "Loyer", "texte_libre": "", "description": "", "mention": "ILC 2019 T1 : 114,64",
-                               "remise": None, "lignes": None, "sections": []}
+                               "remise": None, "lignes": None, "sections": [], "destinataires": []}
+    assert pennylane_api.parametres_abonnement({"email_settings": {"recipients": ["bail@locataire.fr", 12, ""], "billing_email_template": None}})[
+        "destinataires"] == ["bail@locataire.fr"]
     # lignes lues pour les abonnements vivants et pour le dernier terminé de chaque client, pas pour les anciens
     abos = [{"id": 1, "statut": "finished", "customer_id": 7, "fin": "2024-12-01"}, {"id": 2, "statut": "finished", "customer_id": 7, "fin": "2025-12-01"},
             {"id": 3, "statut": "in_progress", "customer_id": 7}, {"id": 4, "statut": "stopped", "customer_id": 8, "fin": "2025-01-01"}]
@@ -336,6 +338,42 @@ def test_montant_relu_different_du_montant_envoye(base, monkeypatch):
     assert ecriture.verifier_reponse("facture", {"invoice_lines": [{"raw_currency_unit_price": "10", "quantity": 3}]}, {}).startswith("Montant non relu")
 
 
+def test_mode_de_finalisation_regle_par_societe(base, monkeypatch):
+    """Trois modes, comme dans Pennylane. Brouillon par défaut ; les deux autres se règlent par société, par un
+    administrateur, avec confirmation, et s'affichent partout où l'on crée."""
+    c, cx, faux = _reel(base, monkeypatch)
+    page = c.get("/dossiers/HALLES/pennylane").text
+    assert "Réglage en vigueur : un brouillon de facture" in page and page.count('name="mode"') == 3
+    assert "sans relecture</span>" not in c.get("/creations").text
+    # sans la case de confirmation, rien ne change ; un rôle de validation ne peut pas régler le mode
+    r = c.post("/dossiers/HALLES/mode-finalisation", data={"mode": "email"})
+    assert r.status_code == 400 and cx.execute("SELECT mode_finalisation AS m FROM dossiers").fetchone()["m"] == "awaiting_validation"
+    assert c.post("/dossiers/HALLES/mode-finalisation", data={"mode": "tout de suite", "confirme": "oui"}).status_code == 400
+    validation = client_connecte(c.app, cx.execute("PRAGMA database_list").fetchone()["file"], "validation")
+    assert validation.post("/dossiers/HALLES/mode-finalisation", data={"mode": "email", "confirme": "oui"}).status_code == 403
+    r = c.post("/dossiers/HALLES/mode-finalisation", data={"mode": "email", "confirme": "oui"})
+    assert r.status_code == 200 and "Réglage en vigueur : une facture finalisée et envoyée" in r.text
+    assert cx.execute("SELECT detail FROM historique WHERE action='Mode de finalisation modifié'").fetchone()["detail"].endswith("« une facture finalisée et envoyée »")
+    # le mode se voit sur la préparation, dans la liste des créations et dans la confirmation du lot
+    preparation = c.get("/baux/2/abonnement").text
+    assert "Mode de finalisation : une facture finalisée et envoyée" in preparation and "sans relecture" in preparation
+    assert "Même mode de finalisation que l&#39;abonnement en cours" in preparation        # l'existant est en brouillon : signalé
+    assert _corps(preparation, "billing_subscriptions")["mode"] == {"type": "email", "email_settings": {}}
+    liste = c.get("/creations").text
+    assert liste.count("Finalisée et envoyée, sans relecture") == 2 and "Dans ce lot : des abonnements en mode" in liste
+    # création : les abonnements partent au mode réglé, la facture de rappel reste un brouillon
+    choix = _choix(liste)
+    c.post("/creations", data={"choix": choix, "confirmation": "3"})
+    modes = [corps["mode"] for url, corps in faux.ecritures if "billing_subscriptions" in url]
+    assert modes == [{"type": "email", "email_settings": {}}] * 2
+    assert all(corps["draft"] is True for url, corps in faux.ecritures if "customer_invoices" in url)
+    envoi = cx.execute("SELECT id FROM envois WHERE nature='abonnement'").fetchone()["id"]
+    assert "Une facture finalisée et envoyée" in c.get(f"/envois/{envoi}").text
+    # retour au brouillon : sans confirmation à cocher
+    assert c.post("/dossiers/HALLES/mode-finalisation", data={"mode": "awaiting_validation"}).status_code == 200
+    assert cx.execute("SELECT mode_finalisation AS m FROM dossiers").fetchone()["m"] == "awaiting_validation"
+
+
 def test_bail_cree_depuis_un_abonnement_ventile_et_decalage_d_un_mois(base):
     """Cas « JMC2L » : bail créé depuis un abonnement de 12 000 € par mois (loyer et charges), abonnement qui dure un
     mois de trop par rapport à la date de réindexation du bail."""
@@ -349,7 +387,7 @@ def test_bail_cree_depuis_un_abonnement_ventile_et_decalage_d_un_mois(base):
                   'awaiting_validation', '2026-01-01', '2027-01-01', '2026-12-01', 'monthly', 1, 12000.0, ?)""",
                (json.dumps({**PARAMETRES, "lignes": lignes, "conditions": "upon_receipt", "paiement": "offline", "modele": None}),))
     cx.commit()
-    page = c.get("/?filtre=regulariser").text
+    page = c.get("/baux?filtre=regulariser").text
     assert "Abonnement n° 19938902016 sans bail" in page
     form = c.get("/dossiers/HALLES/baux/nouveau?customer_id=5151&abonnement=19938902016").text
     assert 'name="loyer_initial_annuel" value="120000"' in form and 'name="charges_annuelles" value="24000"' in form

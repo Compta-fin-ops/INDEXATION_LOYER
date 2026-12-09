@@ -125,12 +125,13 @@ Trois niveaux, toujours les mêmes.
 
 | Niveau | Ce qu'on y trouve |
 |---|---|
-| Accueil « Baux » | Tous les baux, par société, avec les filtres |
+| Accueil « Réindexations » | La campagne, toutes sociétés : ce qui reste à faire, par étape |
+| « Baux » | Tous les baux, par société, avec les filtres et les deux tuiles de contrôle : « À corriger », « À régulariser » |
 | Société, à onglets | « Baux » (le même tableau, pour elle seule, les éditions, « Nouveau bail »), « Clients Pennylane » (rattachement), « Connexion Pennylane » (jetons, test, environnement de test), « Société » (coordonnées) |
 | Bail | « À faire sur ce bail » en tête, puis loyer attendu et facturation, écarts, abonnement proposé, révisions, factures, pièces et historique |
 
-Le menu du haut suit le travail, pas les outils : « Baux » (le portefeuille et ses contrôles),
-« Réindexations » (la campagne, toutes sociétés), « Journal » (ce qui a été envoyé à Pennylane), « Réglages »
+Le menu du haut suit le travail, pas les outils : « Réindexations » (la campagne, toutes sociétés, page
+d'ouverture), « Baux » (le portefeuille et ses contrôles), « Journal » (ce qui a été envoyé à Pennylane), « Réglages »
 (ce qui ne sert pas tous les jours : sociétés et état de leur connexion, import, indices INSEE, comptes).
 
 ### La page « Réindexations »
@@ -179,7 +180,7 @@ Un client dont le nom n'a pas pu être lu (droit de lecture des clients absent d
 libellé de son abonnement. Le format de la liste des clients renvoyée par Pennylane n'a pas été vérifié sur une
 réponse réelle : la lecture du nom est tolérante.
 
-## La page d'accueil : les baux par société
+## La page « Baux » : les baux par société
 
 La console s'ouvre sur la liste de tous les baux, regroupés par société. Chaque société se déplie d'un clic,
 ou toutes à la fois. Aucun total de loyers ni de chiffre d'affaires : seulement ce qui est à corriger et les
@@ -318,12 +319,13 @@ Tout ce qui parle à Pennylane en lecture est isolé dans `console/pennylane_api
 
 ## Ce que la console écrit dans Pennylane
 
-Deux créations, et rien d'autre. Dans les deux cas, ce qui est créé reste à valider dans Pennylane.
+Deux créations, et rien d'autre. Par défaut, ce qui est créé reste à valider dans Pennylane ; le mode de
+finalisation des factures d'un abonnement se règle société par société (voir plus bas).
 
 | Création | Quand | Ce qui naît dans Pennylane |
 |---|---|---|
-| Abonnement de la période suivante | Terme de l'abonnement en cours, ou révision à répercuter | Un abonnement dont les factures naissent en brouillon |
-| Facture de rappel | Révision non répercutée : l'abonnement est resté à l'ancien loyer | Une facture en brouillon, du montant dû depuis la date de révision |
+| Abonnement de la période suivante | Terme de l'abonnement en cours, ou révision à répercuter | Un abonnement dont les factures naissent selon le mode de finalisation de la société : en brouillon par défaut |
+| Facture de rappel | Révision non répercutée : l'abonnement est resté à l'ancien loyer | Une facture en brouillon, toujours, du montant dû depuis la date de révision |
 
 La facture de rappel couvre toutes les échéances de l'abonnement resté à l'ancien loyer, de la date de révision
 à son terme. Elle exige donc que cet abonnement soit borné : sinon il continuerait à l'ancien loyer et le rappel
@@ -333,6 +335,35 @@ présente sous cette référence bloque l'envoi. Un rappel négatif, quand le lo
 avoir, à établir à la main.
 
 Les verrous sont les mêmes pour les deux créations, décrits ci-dessous.
+
+### Le mode de finalisation
+
+Les trois modes de l'écran « Mode de finalisation » de Pennylane, réglés société par société dans l'onglet
+« Connexion Pennylane », par un administrateur.
+
+| Mode | Valeur envoyée | Effet sur chaque facture de l'abonnement |
+|---|---|---|
+| Un brouillon de facture (défaut) | `awaiting_validation` | Naît en brouillon : relue et validée dans Pennylane avant tout envoi |
+| Une facture finalisée | `finalized` | Finalisée à sa date, sans relecture ; non envoyée par Pennylane |
+| Une facture finalisée et envoyée | `email`, avec `email_settings` | Finalisée et envoyée par courriel au locataire, sans relecture |
+
+Hors brouillon, plus personne ne relit la facture avant qu'elle parte. La console compense par la visibilité :
+
+- le choix d'un mode sans relecture se confirme par une case, et la modification est tracée ;
+- le mode s'affiche en bandeau sur la page de préparation de l'abonnement, en pastille rouge « sans relecture »
+  sur chaque ligne de l'étape 3 des réindexations, dans la confirmation du lot et sur la fiche de l'envoi ;
+- un mode différent de celui de l'abonnement en cours est signalé par un avertissement ;
+- le corps envoyé doit porter le mode réglé pour la société, sinon l'envoi est refusé ;
+- le mode que Pennylane renvoie est comparé au mode demandé, comme le montant : un écart est inscrit au journal.
+
+L'abonnement commence toujours après la date du jour : un écart constaté à la création se corrige dans
+Pennylane avant la première occurrence.
+
+Destinataires du mode « finalisée et envoyée » : ceux de l'abonnement existant sont repris ; à défaut, la
+console n'en envoie aucun et Pennylane utilise ceux de la fiche du client (c'est ce que dit le schéma de
+« Create a billing subscription »). Le même schéma exige qu'un modèle de courriel soit configuré dans les
+paramètres de la société. Le modèle de courriel de l'abonnement existant ne peut pas être repris : le schéma
+de création ne le prévoit pas. Rien de cela n'a encore été exécuté contre Pennylane.
 
 ### Ce qui est repris de l'abonnement existant
 
@@ -346,7 +377,8 @@ les paramètres de l'abonnement en cours (à défaut du dernier terminé) et ses
 | Libellé, objet, description | Repris | Propres au rappel |
 | Lignes | Recopiées à l'identique, produit compris ; seul le prix de la ligne de loyer change | Une ligne, avec l'unité, la TVA et le produit de la ligne de loyer |
 | Mention spéciale | Remplacée par le suivi des révisions | Phrase du rappel, puis suivi des révisions |
-| Mode des factures | Toujours brouillon, quoi que porte l'abonnement existant | Toujours brouillon |
+| Mode de finalisation | Celui réglé pour la société, brouillon par défaut ; un mode différent de l'abonnement existant est signalé | Toujours brouillon |
+| Destinataires du courriel | Repris, en mode « finalisée et envoyée » | Sans objet |
 
 La ligne de loyer est reconnue ainsi : la ligne dont le montant est la provision sur charges du bail est la
 ligne de charges ; la plus forte des autres est le loyer ; toute autre ligne est recopiée telle quelle et
@@ -404,7 +436,7 @@ Règle de construction : **ne rien faire qui puisse mettre des données en dange
 | Écriture désactivée par défaut, dossier par dossier | Sans jeton d'écriture, un dossier reste en lecture seule. Un administrateur dépose ce jeton dans l'onglet « Connexion Pennylane » de la société, en cochant l'autorisation ; il va au coffre du système, jamais dans la base. |
 | Jeton d'écriture distinct et vérifié | Il doit différer du jeton de lecture, porter le droit d'écriture des abonnements ou des factures clients, et ouvrir la même société Pennylane (comparaison de l'identifiant de société renvoyé par la route d'identité). Sinon il est refusé et retiré du coffre. La même comparaison est refaite avant chaque création, au plus toutes les dix minutes. |
 | Base de test : Sandbox seulement | Depuis une base de test, une création n'est réelle que pour un dossier qu'un administrateur a déclaré environnement de test Pennylane, déclaration acceptée seulement si Pennylane le confirme (société immatriculée « sandbox-… » ou nommée « Sandbox… »), et revérifiée avant chaque création. Tout le reste est simulé. |
-| Factures toujours en brouillon | Le mode `awaiting_validation` est imposé dans le code, réglable nulle part. Un corps portant un autre mode est refusé. |
+| Factures en brouillon par défaut | Le mode `awaiting_validation` vaut tant qu'un administrateur n'a pas réglé un autre mode pour la société, avec confirmation. Un corps qui ne porte pas le mode réglé pour la société est refusé. La facture de rappel est toujours un brouillon. |
 | Relecture de Pennylane juste avant l'envoi | Les contrôles portent sur l'état du moment, pas sur celui de la veille. |
 | Contrôles bloquants | Client identifié, début dans le futur, abonnement borné à une période d'indexation du bail (un, deux ou trois ans), loyer de la période connu, aucun chevauchement, aucun envoi antérieur, montant cohérent à 15 % près avec l'abonnement précédent. |
 | Ce qui est affiché est ce qui est envoyé | Empreinte du corps exact. Si la situation change entre l'affichage et la confirmation, l'envoi est refusé. |
@@ -426,7 +458,8 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
   l'**abonnement** lui-même naisse en brouillon. Son statut de création est lu dans la réponse et affiché
   dans le journal : c'est le premier point à regarder.
 - Risque résiduel, à connaître : un abonnement créé à tort reste un objet à arrêter à la main dans Pennylane.
-  Ses factures seraient des brouillons, et aucune ne naît avant la date de début, toujours future.
+  En mode brouillon, ses factures seraient des brouillons ; dans tous les modes, aucune ne naît avant la date
+  de début, toujours future.
 
 ### Mise en service prudente
 

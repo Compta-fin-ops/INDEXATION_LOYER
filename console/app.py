@@ -81,8 +81,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
-        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox")) and methode == "POST"):
-            return "administrateur"                      # comptes, et dépôt ou retrait d'un jeton Pennylane
+        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation")) and methode == "POST"):
+            return "administrateur"                      # comptes, jetons Pennylane, mode de finalisation des factures
         if methode in ("GET", "HEAD", "OPTIONS") or chemin in ("/compte", "/deconnexion"):
             return "lecture"
         if chemin.endswith(("/abonnement", "/rappel")) or chemin == "/creations":     # création dans Pennylane
@@ -187,7 +187,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         simule = est_simule()
         return {"request": request, "version": __version__, "aujourdhui": jour(), "TYPES": TYPES,
                 "utilisateur": getattr(request.state, "utilisateur", None), "ROLES": comptes.LIBELLES_ROLE,
-                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES,
+                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "MODES_FINALISATION": ecriture.MODES_FINALISATION, "EFFET_MODE": ecriture.EFFET_MODE,
                 "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule,
                 "CONDITIONS": rp.LIBELLE_CONDITIONS, "PAIEMENTS": rp.LIBELLE_PAIEMENT,
                 "environnement": ENV, "collectes": collectes(), **kw}
@@ -383,8 +383,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         ordre = {"retard": 0, "a_faire": 1, "attente": 2, "faite": 3}
         return sorted(lignes, key=lambda l: (ordre[l["etat"]], l["date"]))
 
-    FILTRES_BAUX = {"corriger": "À corriger", "regulariser": "À régulariser", "preparer": "Réindexations à préparer",
-                    "attente": "En attente d'indice"}
+    FILTRES_BAUX = {"corriger": "À corriger", "regulariser": "À régulariser"}
 
     PERIODES = {"mois": "Mois en cours", "mois_suivant": "Mois prochain", "trimestre": "Trimestre à venir (3 prochains mois)",
                 "annee": "Année civile en cours", "annee_suivante": "Année civile suivante", "perso": "Période personnalisée"}
@@ -503,11 +502,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 l["client"] = clients[x["a"]["dossier"]["code"]].get(l["sit"].bail.get("customer_id"))
         return societes, compte
 
-    @app.get("/", response_class=HTMLResponse)
     @app.get("/baux", response_class=HTMLResponse)
     def page_baux(request: Request, filtre: str = "", q: str = "", periode: str = "", du: str = "", au: str = "", indice: str = "",
                   horizon: int = 90):
-        """Page d'accueil : tous les baux, regroupés par société. Les tuiles filtrent par situation ; la date de
+        """Tous les baux, regroupés par société. Les tuiles filtrent par situation ; la date de
         réindexation, la disponibilité de l'indice et la recherche (société, bail, locataire, local) se combinent."""
         horizon = min(max(horizon, 30), 730)
         filtre = filtre if filtre in FILTRES_BAUX else ""
@@ -520,7 +518,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
         def lien(**changes) -> str:
             p = {**params, **changes}
-            return "/?" + urllib.parse.urlencode({k: v for k, v in p.items() if v})
+            q = urllib.parse.urlencode({k: v for k, v in p.items() if v})
+            return "/baux" + ("?" + q if q else "")
 
         return gabarits.TemplateResponse(request, "baux.html", contexte(
             request, page="baux", societes=societes, filtre=filtre, q=q, horizon=horizon, compte=compte, FILTRES=FILTRES_BAUX,
@@ -758,6 +757,27 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         referentiel.tracer(cx, "Jeton Pennylane enregistré", f"{nature} · {variable} · {jetons.nom_du_coffre()}", code)
         cx.commit()
         return page_pennylane(request, d, tester(code, d), message="Jeton enregistré. Résultat du test de connexion ci-dessous.")
+
+    @app.post("/dossiers/{code}/mode-finalisation", response_class=HTMLResponse)
+    async def dossier_mode_finalisation(request: Request, code: str):
+        """Mode de finalisation des factures des abonnements que la console créera pour cette société. Réservé à un
+        administrateur. Hors brouillon, les factures partent sans relecture : le choix se confirme par une case."""
+        d = dossier_reel_ou_409(code)
+        champs = await formulaire(request)
+        mode = champs.get("mode", "")
+        if mode not in ecriture.MODES_FINALISATION:
+            return page_pennylane(request, d, erreur="Mode de finalisation inconnu : rien n'a été modifié.", statut=400)
+        if mode != ecriture.MODE_IMPOSE and champs.get("confirme") != "oui":
+            return page_pennylane(request, d, erreur="Mode non modifié : cocher la case qui confirme que les factures partiront "
+                                                     "sans relecture.", statut=400)
+        avant = ecriture.mode_du_dossier(d)
+        if mode != avant:
+            cx.execute("UPDATE dossiers SET mode_finalisation=? WHERE code=?", (mode, code))
+            referentiel.tracer(cx, "Mode de finalisation modifié", f"« {ecriture.MODES_FINALISATION[avant].lower()} » → "
+                                                                   f"« {ecriture.MODES_FINALISATION[mode].lower()} »", code)
+            cx.commit()
+        return page_pennylane(request, dossier_ou_404(code), message="Mode de finalisation des abonnements créés : "
+                              + ecriture.MODES_FINALISATION[mode].lower() + ".")
 
     @app.post("/dossiers/{code}/sandbox", response_class=HTMLResponse)
     async def dossier_sandbox(request: Request, code: str):
@@ -1206,13 +1226,19 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return depot.synchroniser(cx, ClientReel(variables), codes, source="pennylane")
 
     def preparer(bail_id: int):
-        """(analyse du dossier, situation du bail, proposition au mode brouillon imposé, contrôles)."""
+        """(analyse du dossier, situation du bail, proposition au mode de finalisation de la société, contrôles)."""
         a = analyses(ligne_bail(bail_id)["dossier"])[0]
         return preparer_situation(a, next(x for x in a["situations"] if x.bail["id"] == bail_id))
 
     def preparer_situation(a: dict, sit):
         prop = rp.proposer_abonnement(sit.bail, sit.courant, jour(), None, sit.courant or sit.dernier_termine)
-        prop["corps"] = ecriture.imposer_brouillon(prop["corps"])
+        modele = sit.courant or sit.dernier_termine or {}
+        prop["mode"] = ecriture.mode_du_dossier(a["dossier"])
+        prop["destinataires"] = (modele.get("parametres") or {}).get("destinataires") or []
+        client = cx.execute("SELECT courriel FROM clients_pennylane WHERE dossier=? AND id=?",
+                            (a["dossier"]["code"], sit.bail.get("customer_id"))).fetchone()
+        prop["courriel_client"] = (client["courriel"] or "") if client else ""
+        prop["corps"] = ecriture.imposer_mode(prop["corps"], a["dossier"], prop["destinataires"])
         controles = ecriture.controler(sit, prop, a["dossier"], ecriture.journal(cx, a["dossier"]["code"]), jour(),
                                       sans_appel(a["dossier"]["code"]))
         return a, sit, prop, controles
@@ -1285,7 +1311,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, prochaine_occurrence,
                           type_regle, intervalle, montant_ht, parametres) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (800000 + envoi_id, sit.bail["dossier"], corps["customer_id"], corps["label"], "not_started",
-                        ecriture.MODE_IMPOSE, prop["debut"], prop["derniere_occurrence"], prop["debut"],
+                        corps["mode"]["type"], prop["debut"], prop["derniere_occurrence"], prop["debut"],
                         regle["type"], regle.get("interval", 1), round(montant, 2),
                         json.dumps(ecriture.parametres_du_corps(corps), ensure_ascii=False)))
             ecriture.clore_envoi(cx, envoi_id, "créé", 201, 800000 + envoi_id, "not_started", "Envoi simulé : aucun appel à Pennylane.",
@@ -1373,6 +1399,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                    "dossier": a["dossier"], "bail": sit.bail, "montant": montant, "periode": periode,
                                    "pret": not bloquants, "bloquants": bloquants, "simule": sans_appel(code),
                                    "revision": prop.get("date_revision"), "debut": prop.get("debut"),
+                                   "mode": prop.get("mode") if nature == "abonnement" else ecriture.MODE_IMPOSE,
                                    "avertissements": [c for c in controles if not c.bloquant and not c.ok]})
         return lignes
 
@@ -1485,9 +1512,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             compte={e: sum(1 for l in toutes if e in l["etapes"]) for e in ETAPES},
             retards=sum(1 for l in toutes if l["indice"] == "retard"), nb_total=len(toutes),
             nb_creations=len(creations), nb_prets=sum(1 for c in creations if c["pret"]),
+            sans_relecture=sorted({c["mode"] for c in creations if c["pret"] and c["mode"] != ecriture.MODE_IMPOSE}),
             nb_courriers=sum(1 for l in lignes if l["courrier"] == "a_envoyer"),
             noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers ORDER BY nom")}), status_code=statut)
 
+    @app.get("/", response_class=HTMLResponse)
     @app.get("/reindexations", response_class=HTMLResponse)
     def reindexations(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
         return page_reindexations(request, etape, dossier, horizon, message)
@@ -1565,7 +1594,12 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if e is None:
             raise HTTPException(404, "Envoi inconnu")
         nom = cx.execute("SELECT nom FROM dossiers WHERE code=?", (e["dossier"],)).fetchone()
-        return gabarits.TemplateResponse(request, "envoi.html", contexte(request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"]))
+        try:
+            mode = (json.loads(e["corps"] or "{}").get("mode") or {}).get("type") if e["nature"] != "facture" else None
+        except ValueError:
+            mode = None
+        return gabarits.TemplateResponse(request, "envoi.html", contexte(
+            request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode))
 
     @app.post("/actions/synchroniser")
     def synchroniser(request: Request):

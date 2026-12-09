@@ -14,13 +14,14 @@
       <dt>Canal</dt><dd>{{ 'Simulation, aucun appel à Pennylane' if e.mode == 'simulation' else 'Pennylane, API v2' }}</dd>
       <dt>Réponse HTTP</dt><dd>{{ e.statut_http or '—' }}</dd>
       <dt>{{ 'Facture créée' if e.nature == 'facture' else 'Abonnement créé' }}</dt><dd>{% if e.nature == 'facture' %}{{ 'n° ' ~ e.facture_id if e.facture_id else '—' }}{% else %}{{ 'n° ' ~ e.subscription_id if e.subscription_id else '—' }}{% endif %}</dd>
+      {% if mode %}<dt>Mode de finalisation</dt><dd class="{{ 'negatif' if mode != 'awaiting_validation' else 'fort' }}">{{ MODES_FINALISATION.get(mode, mode) }}</dd>{% endif %}
       <dt>Statut à la création</dt><dd>{{ STATUTS.get(e.statut_abonnement, e.statut_abonnement) or '—' }}</dd>
       {% if e.verification %}<dt>Montant relu</dt><dd class="{{ 'negatif' if e.verification.startswith('ÉCART') }}">{{ e.verification }}</dd>{% endif %}
       {% if e.lot %}<dt>Lot</dt><dd><a href="/envois?lot={{ e.lot }}">{{ e.lot }}</a></dd>{% endif %}
       <dt>Clé d'unicité</dt><dd>{{ e.cle }}</dd>
       <dt>Empreinte du corps</dt><dd>{{ e.empreinte[:16] }}…</dd>
     </dl>
-    {% if e.etat == 'créé' and e.nature == 'facture' %}<p class="petit" style="margin: 12px 0 0">À faire dans Pennylane : ouvrir le brouillon de facture, le relire, puis le valider. Tant qu'il n'est pas validé, rien n'est émis.</p>{% elif e.etat == 'créé' %}<p class="petit" style="margin: 12px 0 0">À faire dans Pennylane : ouvrir l'abonnement, contrôler le client, le montant et les dates. Les factures naîtront en brouillon.</p>{% endif %}
+    {% if e.etat == 'créé' and e.nature == 'facture' %}<p class="petit" style="margin: 12px 0 0">À faire dans Pennylane : ouvrir le brouillon de facture, le relire, puis le valider. Tant qu'il n'est pas validé, rien n'est émis.</p>{% elif e.etat == 'créé' %}<p class="petit" style="margin: 12px 0 0">À faire dans Pennylane : ouvrir l'abonnement, contrôler le client, le montant et les dates. {% if mode in ('finalized', 'email') %}<span class="negatif">{{ EFFET_MODE[mode] }} Un écart se corrige dans Pennylane avant la première occurrence.</span>{% else %}Les factures naîtront en brouillon.{% endif %}</p>{% endif %}
   </div>
   <div class="carte"><h2>Réponse reçue</h2><pre>{{ e.reponse or '—' }}</pre></div>
 </div>

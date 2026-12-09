@@ -69,6 +69,6 @@
   <p style="margin-top: 0">Comparer le « loyer en vigueur calculé » au loyer que vous facturez aujourd'hui : un écart signale presque toujours un trimestre de départ ou une méthode à corriger dans le fichier.</p>
   <p class="actions"><button class="principal" type="submit">Créer {{ analyse.nb_creer }} bail/baux{% if analyse.nouveaux %} et {{ analyse.nouveaux | length }} société(s){% endif %}</button> <a class="bouton" href="/import">Abandonner</a></p>
 </form>
-{% else %}<p class="actions"><a class="bouton" href="/import">{{ 'Importer un autre fichier' if imp.etat == 'importé' else 'Déposer un fichier corrigé' }}</a>{% if imp.etat == 'importé' %}<a class="bouton" href="/">Voir les baux</a>{% endif %}</p>{% endif %}
+{% else %}<p class="actions"><a class="bouton" href="/import">{{ 'Importer un autre fichier' if imp.etat == 'importé' else 'Déposer un fichier corrigé' }}</a>{% if imp.etat == 'importé' %}<a class="bouton" href="/baux">Voir les baux</a>{% endif %}</p>{% endif %}
 {% endif %}
 {% endblock %}

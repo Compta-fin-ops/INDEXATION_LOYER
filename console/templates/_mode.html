@@ -1,0 +1,7 @@
+{% macro mode_finalisation(mode, societe) %}
+<div class="mode-finalisation {{ mode }}">
+  <div class="titre">Mode de finalisation : {{ MODES_FINALISATION[mode] | lower }}</div>
+  <div>{{ EFFET_MODE[mode] }}</div>
+  <div class="petit">Réglage de la société {{ societe.nom }}, modifiable par un administrateur dans l'onglet <a href="/dossiers/{{ societe.code }}/pennylane">Connexion Pennylane</a>.</div>
+</div>
+{% endmacro %}

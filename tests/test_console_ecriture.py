@@ -82,8 +82,26 @@ def test_mode_reel_verrouille_par_defaut(monkeypatch):
     with pytest.raises(PermissionError, match="aucun jeton d'écriture"):     # le jeton de lecture ne sert jamais à écrire
         monkeypatch.setenv("PENNYLANE_TOKEN_D", "jeton-de-lecture")
         ecriture.creer_dans_pennylane({"variable_jeton": "PENNYLANE_TOKEN_D"}, prop["corps"])
-    with pytest.raises(PermissionError, match="brouillon"):          # un corps au mode « finalisé » est refusé
-        ecriture.creer_dans_pennylane({"variable_jeton": "V"}, {**prop["corps"], "mode": {"type": "finalized"}})
+    # le corps doit porter le mode réglé pour la société : brouillon par défaut, jamais autre chose par accident
+    for dossier, mode in (({"variable_jeton": "V"}, {"type": "finalized"}),
+                          ({"variable_jeton": "V", "mode_finalisation": "email"}, {"type": "awaiting_validation"}),
+                          ({"variable_jeton": "V", "mode_finalisation": "email"}, {"type": "email"}),          # email_settings manquant
+                          ({"variable_jeton": "V", "mode_finalisation": "n'importe quoi"}, {"type": "finalized"})):
+        with pytest.raises(PermissionError, match="mode de finalisation"):
+            ecriture.creer_dans_pennylane(dossier, {**prop["corps"], "mode": mode})
+    # un mode autorisé passe ce contrôle-là et bute sur le suivant : pas de jeton d'écriture
+    with pytest.raises(PermissionError, match="aucun jeton d'écriture"):
+        ecriture.creer_dans_pennylane({"variable_jeton": "V", "mode_finalisation": "email"},
+                                      ecriture.imposer_mode(prop["corps"], {"mode_finalisation": "email"}, ["a@b.fr"]))
+    assert ecriture.imposer_mode({}, {"mode_finalisation": "email"}, ["a@b.fr"])["mode"] == {"type": "email", "email_settings": {"recipients": ["a@b.fr"]}}
+    assert ecriture.imposer_mode({}, {"mode_finalisation": "email"})["mode"] == {"type": "email", "email_settings": {}}
+    assert ecriture.imposer_mode({"mode": {"type": "email"}}, {})["mode"] == {"type": "awaiting_validation"}
+    assert ecriture.imposer_mode({}, {"mode_finalisation": "finalized"}, ["a@b.fr"])["mode"] == {"type": "finalized"}
+    # ce que Pennylane renvoie est comparé à ce qui a été demandé : montant, puis mode
+    ligne = {"invoice_lines": [{"raw_currency_unit_price": "10", "quantity": 1}]}
+    reponse = {"customer_invoice_data": {"currency_amount_before_tax": "10.0"}, "mode": "finalized"}
+    assert ecriture.verifier_reponse("abonnement", {"mode": {"type": "awaiting_validation"}, "customer_invoice_data": ligne}, reponse).startswith("ÉCART : montant conforme")
+    assert ecriture.verifier_reponse("abonnement", {"mode": {"type": "finalized"}, "customer_invoice_data": ligne}, reponse).startswith("Conforme")
     monkeypatch.setenv("PENNYLANE_TOKEN_D_ECRITURE", "jeton-de-lecture")
     with pytest.raises(PermissionError, match="identique au jeton de lecture"):
         ecriture.creer_dans_pennylane({"variable_jeton": "PENNYLANE_TOKEN_D"}, prop["corps"])

@@ -80,7 +80,8 @@ def parametres_abonnement(a: dict) -> dict:
             "modele": _premier(donnees, "customer_invoice_template.id"),
             "objet": donnees.get("pdf_invoice_subject") or "", "texte_libre": donnees.get("pdf_invoice_free_text") or "",
             "description": donnees.get("pdf_description") or "", "mention": donnees.get("special_mention") or "",
-            "remise": _remise(donnees.get("discount")), "lignes": None, "sections": []}
+            "remise": _remise(donnees.get("discount")), "lignes": None, "sections": [],
+            "destinataires": [x for x in ((a.get("email_settings") or {}).get("recipients") or []) if isinstance(x, str) and "@" in x]}
 
 
 def normaliser_abonnement(a: dict) -> dict:

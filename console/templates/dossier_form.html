@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "_societe.html" as S with context %}
 {% block titre %}{{ 'Nouvelle société' if creation else d.nom }} · Console des loyers{% endblock %}
 {% block contenu %}
-{% if creation %}<div class="fil"><a href="/">Baux</a> / Nouvelle société</div>
+{% if creation %}<div class="fil"><a href="/baux">Baux</a> / Nouvelle société</div>
 <h1>Nouvelle société</h1>
 <p class="sous-titre">Une société bailleresse. Les coordonnées servent à l'en-tête et à la signature des courriers.</p>
 {% else %}{{ S.entete(societe, 'societe', collectes) }}{% endif %}
