@@ -680,8 +680,12 @@ def origine_facture(f: dict, creees: dict) -> str:
 
 
 def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], factures: list[dict],
-                     aujourdhui: date, reglages: dict | None = None, liens: dict | None = None) -> dict:
-    """`liens` : ce que la console a créé elle-même, d'après son journal ({"abonnements": {id: bail}, "factures": {id: bail}})."""
+                     aujourdhui: date, reglages: dict | None = None, liens: dict | None = None,
+                     archives: list[dict] | None = None) -> dict:
+    """`liens` : ce que la console a créé elle-même, d'après son journal ({"abonnements": {id: bail}, "factures": {id: bail}}).
+    `archives` : baux archivés du dossier. Ils ne sont pas analysés, mais un abonnement encore actif pour l'un
+    d'eux est signalé comme tel : c'est le contrôle qui évite qu'un bail archivé continue d'être facturé."""
+    archives = archives or []
     liens = liens or {}
     creees = liens.get("factures") or {}
     par_bail, orphelins = rattacher(baux, abonnements, liens.get("abonnements"))
@@ -708,21 +712,28 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
         situations.append(analyser_bail(b, par_bail[b["id"]], sorted(fs, key=lambda f: f.get("date") or "", reverse=True),
                                         aujourdhui, reglages))
     ecarts = [e for s in situations for e in s.ecarts]
+    crees = liens.get("abonnements") or {}
     for a in orphelins:
         if a.get("statut") in STATUTS_ACTIFS:
+            ancien = next((b for b in archives if b["id"] == crees.get(a["id"]) or b.get("subscription_id") == a["id"]), None) or next(
+                (b for b in archives if a.get("customer_id") is not None and b.get("customer_id") == a["customer_id"]), None)
             ecarts.append(Ecart(type="ORPHELIN", gravite="a_traiter", dossier=dossier["code"],
-                                titre=f"Abonnement n° {a['id']} sans bail dans la console",
+                                titre=(f"Abonnement n° {a['id']} encore actif pour le bail archivé {ancien['code']}" if ancien else
+                                       f"Abonnement n° {a['id']} sans bail dans la console"),
                                 detail=f"« {a.get('label', '')} », {_eur(a['montant_ht'])} par occurrence"
-                                       + (f", client Pennylane n° {a['customer_id']}." if a.get("customer_id") else "."),
-                                customer_id=a.get("customer_id"), abonnement_id=a["id"],
-                                action="Créer le bail dans la console, ou arrêter l'abonnement",
+                                       + (f", client Pennylane n° {a['customer_id']}." if a.get("customer_id") else ".")
+                                       + (f" Le bail {ancien['code']} ({ancien.get('locataire') or ''}) est archivé : arrêter "
+                                          "l'abonnement dans Pennylane, ou désarchiver le bail." if ancien else ""),
+                                customer_id=None if ancien else a.get("customer_id"), abonnement_id=a["id"],
+                                action=("Arrêter l'abonnement dans Pennylane, ou désarchiver le bail" if ancien else
+                                        "Créer le bail dans la console, ou arrêter l'abonnement"),
                                 montant=round(a["montant_ht"] * occurrences_par_an(a), 2)))
     attendu = round(sum(s.attendu_annuel for s in situations), 2)
     facture = round(sum(s.facture_annuel for s in situations), 2)
     ordre = {g: i for i, g in enumerate(GRAVITES)}
     ecarts.sort(key=lambda x: (ordre[x.gravite], -abs(x.montant)))
     return {
-        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins,
+        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives,
         "attendu_annuel": attendu, "facture_annuel": facture, "ecart_annuel": round(attendu - facture, 2),
         "nb_baux": len(baux), "nb_ok": sum(1 for s in situations if s.gravite in ("ok", "info")),
         "compte": {g: sum(1 for e in ecarts if e.gravite == g) for g in GRAVITES},

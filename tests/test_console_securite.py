@@ -119,3 +119,103 @@ def test_parametres_reels_de_l_empreinte(monkeypatch):
     monkeypatch.setattr(comptes, "_N", 2 ** 17)
     empreinte = comptes.hacher(MOT_DE_PASSE)
     assert empreinte.split("$")[1] == "131072" and comptes.verifier(MOT_DE_PASSE, empreinte) and not comptes.verifier("autre", empreinte)
+
+
+# ------------------------------------------------------------------ archiver et supprimer un bail
+def test_archiver_un_bail_le_sort_du_suivi_sans_rien_effacer(console):
+    c, cx, bail_id, tmp = console
+    cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
+                  VALUES (700, 'HALLES', 4242, 'Loyer', 'in_progress', 'awaiting_validation', '2026-04-01', NULL, 'monthly', 1, 2000)""")
+    cx.execute("INSERT INTO decisions (bail_id, numero, decision, commentaire) VALUES (?, 1, 'Appliquer', 'vu')", (bail_id,))
+    cx.commit()
+    c.post(f"/baux/{bail_id}/pieces", data={"nature": "Bail"}, files={"fichier": ("bail.pdf", b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "application/pdf")})
+    gestion = client_connecte(c.app, tmp / "base.sqlite", "gestion")
+    assert gestion.post(f"/baux/{bail_id}/archiver", data={"motif": "essai"}).status_code == 403          # validation au moins
+    assert "indiquer le motif" in c.post(f"/baux/{bail_id}/archiver", data={"motif": " "}).text
+    assert "Boulangerie Martin" in c.get("/baux").text and "à créer" in c.get("/?etape=creer").text.lower()
+    r = c.post(f"/baux/{bail_id}/archiver", data={"motif": "Locataire parti"})
+    assert "Bail archivé le" in r.text and "Motif : Locataire parti" in r.text and "Désarchiver le bail" in r.text
+    # rien n'est effacé : fiche, décision, pièce, historique
+    assert cx.execute("SELECT COUNT(*) AS n FROM decisions").fetchone()["n"] == 1 and cx.execute("SELECT COUNT(*) AS n FROM pieces").fetchone()["n"] == 1
+    assert cx.execute("SELECT COUNT(*) AS n FROM historique WHERE action='Bail archivé'").fetchone()["n"] == 1
+    # il sort de toutes les listes et de toutes les propositions
+    for url in ("/baux", "/", "/?etape=creer", "/?etape=indice", "/indices", "/dossiers/HALLES/clients"):
+        page = c.get(url).text
+        assert f'/baux/{bail_id}"' not in page and f'/baux/{bail_id}/' not in page and f'name="bail_{bail_id}"' not in page, url
+    assert c.get("/api/synthese").json()["nb_baux"] == 0
+    for url in ("/dossiers/HALLES/situation-loyers.pdf", "/dossiers/HALLES/etat-revisions.pdf"):
+        assert c.get(url).status_code in (200, 404), url           # plus aucun bail suivi : rien à éditer, mais pas d'erreur
+    societe = c.get("/dossiers/HALLES").text
+    assert "1 bail/baux archivé(s)" in societe and f'href="/baux/{bail_id}"' in societe
+    # contrôle : son abonnement tourne encore dans Pennylane, la console le dit au lieu de proposer de recréer le bail
+    assert "Abonnement n° 700 encore actif pour le bail archivé B01" in societe and "Créer le bail à partir de cet abonnement" not in societe
+    # consultation seule : ni modification, ni décision, ni pièce, ni création
+    assert c.get(f"/baux/{bail_id}/modifier").status_code == 409 and c.post(f"/baux/{bail_id}", data=BAIL).status_code == 409
+    assert c.post(f"/baux/{bail_id}/revisions/1", data={"decision": "Appliquer"}).status_code == 409
+    assert c.get(f"/baux/{bail_id}/abonnement").status_code == 409 and c.get(f"/baux/{bail_id}/rappel").status_code == 409
+    assert c.post(f"/baux/{bail_id}/abonnement", data={"empreinte": "x", "confirmation": "B01"}).status_code == 409
+    assert "Non envoyé" in c.post("/creations", data={"choix": [f"{bail_id}:abonnement:x"], "confirmation": "1"}).text   # formulaire ancien
+    assert cx.execute("SELECT COUNT(*) AS n FROM envois").fetchone()["n"] == 0
+    assert c.get(f"/baux/{bail_id}/revisions/1/courrier.pdf").status_code == 200          # ses documents restent consultables
+    # le code reste pris : un nouveau bail ne peut pas s'appeler B01, et le formulaire propose B02
+    assert "existe déjà" in c.post("/dossiers/HALLES/baux", data=BAIL).text
+    assert 'value="B02"' in c.get("/dossiers/HALLES/baux/nouveau").text
+    # réversible
+    r = c.post(f"/baux/{bail_id}/desarchiver")
+    assert "de nouveau suivi" in r.text and "Boulangerie Martin" in c.get("/baux").text
+    assert c.get(f"/baux/{bail_id}/modifier").status_code == 200
+
+
+def test_supprimer_un_bail_archive_sans_trace_dans_pennylane(console):
+    c, cx, bail_id, tmp = console
+    c.post(f"/baux/{bail_id}/pieces", data={"nature": "Bail"}, files={"fichier": ("bail.pdf", b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "application/pdf")})
+    cx.execute("INSERT INTO decisions (bail_id, numero, decision, commentaire) VALUES (?, 1, 'Appliquer', 'vu')", (bail_id,))
+    cx.execute("""INSERT INTO envois (horodatage, dossier, bail_id, bail_code, locataire, cle, empreinte, corps, etat, mode)
+                  VALUES ('2026-11-20T10:00:00', 'HALLES', ?, 'B01', 'Boulangerie Martin', 'HALLES|B01|2027-01-01', 'e', '{}', 'créé', 'simulation')""", (bail_id,))
+    cx.commit()
+    fichier = next((tmp / "pieces").rglob("*"), None)
+    fichiers = [p for p in (tmp / "pieces").rglob("*") if p.is_file()]
+    assert len(fichiers) == 1
+    # un bail actif ne se supprime pas : il s'archive d'abord
+    assert "archiver d&#39;abord" in c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B01"}).text
+    c.post(f"/baux/{bail_id}/archiver", data={"motif": "Créé par erreur"})
+    validation = client_connecte(c.app, tmp / "base.sqlite", "validation")
+    assert validation.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B01"}).status_code == 403     # administrateur seulement
+    assert "saisir le code du bail" in c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B02"}).text
+    # une trace dans Pennylane interdit la suppression : envoi réel au journal, ou facture portant la référence du bail
+    cx.execute("UPDATE envois SET mode='pennylane'")
+    cx.commit()
+    r = c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B01"})
+    assert "Suppression refusée" in r.text and "envoi(s) vers Pennylane" in r.text and "Suppression impossible" in r.text
+    cx.execute("UPDATE envois SET mode='simulation'")
+    cx.execute("INSERT INTO factures (id, dossier, customer_id, reference, date, montant_ht, statut) VALUES (19938902016, 'HALLES', 4242, 'console-HALLES-B01-rappel-2026-04-01', '2026-11-01', 10, 'draft')")
+    cx.commit()
+    assert "porte(nt) la référence de ce bail" in c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "B01"}).text
+    cx.execute("DELETE FROM factures")
+    cx.commit()
+    assert cx.execute("SELECT COUNT(*) AS n FROM baux").fetchone()["n"] == 1
+    # suppression : sauvegarde d'abord, puis la fiche, ses décisions et ses pièces ; l'historique et le journal restent
+    r = c.post(f"/baux/{bail_id}/supprimer", data={"confirmation": "b01"})
+    assert "Bail B01 supprimé" in r.text and "Base sauvegardée avant" in r.text
+    sauvegardes = list((tmp / "sauvegardes").glob("console-*.sqlite"))
+    assert len(sauvegardes) == 1 and db.connecter(sauvegardes[0]).execute("SELECT COUNT(*) AS n FROM baux").fetchone()["n"] == 1
+    for table in ("baux", "decisions", "pieces"):
+        assert cx.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"] == 0, table
+    assert not [p for p in (tmp / "pieces").rglob("*") if p.is_file()]
+    trace = cx.execute("SELECT detail FROM historique WHERE action='Bail supprimé'").fetchone()["detail"]
+    assert "Boulangerie Martin" in trace and "Créé par erreur" in trace and "sauvegarde console-" in trace
+    assert cx.execute("SELECT COUNT(*) AS n FROM envois").fetchone()["n"] == 1                 # le journal n'est jamais purgé
+    assert c.get(f"/baux/{bail_id}").status_code == 404
+    journal = c.get("/envois").text
+    assert "bail supprimé depuis" in journal and f'href="/baux/{bail_id}"' not in journal
+    assert "supprimé depuis" in c.get(f"/envois/{cx.execute('SELECT id FROM envois').fetchone()['id']}").text
+    # toutes les pages tiennent encore, et le code B01 est de nouveau libre
+    for url in ("/", "/baux", "/dossiers/HALLES", "/dossiers/HALLES/clients", "/envois", "/reglages", "/indices"):
+        assert c.get(url).status_code == 200, url
+    r = c.post("/dossiers/HALLES/baux", data=BAIL, follow_redirects=False)
+    assert r.status_code == 303
+    # l'ancien envoi simulé du bail supprimé ne bloque pas le nouveau bail de même code
+    nouveau = int(r.headers["location"].rsplit("/", 1)[1])
+    from console import ecriture
+    journal_dossier = ecriture.journal(cx, "HALLES")
+    assert journal_dossier and all(e["bail_id"] != nouveau for e in journal_dossier)

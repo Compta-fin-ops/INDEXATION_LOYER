@@ -57,6 +57,24 @@ de l'ancien classeur. Un test vérifie que la console retrouve, bail par bail, l
 
 La console édite ; elle n'envoie rien. La date d'envoi d'un courrier est celle que vous posez.
 
+### Archiver ou supprimer un bail
+
+| Geste | Quand | Ce qui se passe | Qui |
+|---|---|---|---|
+| Renseigner « Sortie du locataire » | Le locataire est parti, le bail reste à consulter dans les listes | Les révisions s'arrêtent à cette date ; le bail reste suivi | Gestion |
+| Archiver | Le bail ne doit plus être suivi : locataire parti de longue date, doublon, erreur | Il sort des listes, des réindexations, des contrôles et des créations. Rien n'est effacé ; réversible | Validation |
+| Supprimer | Le bail n'aurait jamais dû exister | La fiche, ses décisions de révision et ses pièces sont effacées, après sauvegarde de la base | Administrateur |
+
+L'archivage demande un motif, tracé dans l'historique. Un bail archivé se consulte encore depuis l'onglet « Baux »
+de sa société ; il ne se modifie plus et ne reçoit plus de création tant qu'il n'est pas désarchivé. Son code
+reste pris. Si son abonnement Pennylane tourne encore, la société le signale : « Abonnement n° … encore actif
+pour le bail archivé … ». La console n'arrête pas l'abonnement : c'est à faire dans Pennylane.
+
+La suppression n'est offerte que pour un bail déjà archivé, sur saisie de son code. Elle est refusée dès que le
+bail a une trace dans Pennylane : un envoi réel au journal, ou une facture portant sa référence. Dans ce cas le
+bail reste archivé, ce qui conserve le lien entre la console et ce qui a été créé. L'historique et le journal
+des envois ne sont jamais purgés ; ils gardent le code et le locataire du bail supprimé.
+
 ### Mise en forme des éditions
 
 Les quatre éditions PDF suivent la charte graphique du cabinet, reprise dans `indexation_loyer/charte.py` :

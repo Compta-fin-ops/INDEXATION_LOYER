@@ -2,13 +2,18 @@
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
 <div class="fil"><a href="/baux">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
-<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1><a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></div>
+<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a>{% endif %}</div>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
 <nav class="onglets">
   <a href="#suivi" class="actif">Suivi</a>{% if sit.bail.calcule %}<a href="#revisions">Révisions</a>{% endif %}<a href="#factures">Factures</a><a href="#documents">Pièces et historique</a>
 </nav>
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% if sit.bail.archive %}<div class="mode-finalisation finalized">
+  <div class="titre">Bail archivé le {{ sit.bail.archive[:10] | date_fr }}</div>
+  <div>Motif : {{ sit.bail.archive_motif or 'non précisé' }}. Archivé par {{ sit.bail.archive.split(' · ')[-1] }}. Ce bail n'est plus suivi : ni réindexation, ni contrôle, ni création. Sa fiche, ses révisions, ses pièces et son historique sont conservés.</div>
+  {% if utilisateur.role in ('validation', 'administrateur') %}<form method="post" action="/baux/{{ sit.bail.id }}/desarchiver" style="margin-top: 6px"><button type="submit">Désarchiver le bail</button></form>{% endif %}
+</div>{% endif %}
 {% if alerte_indice %}<div class="bandeau erreur">{{ alerte_indice }}</div>{% endif %}
 <div class="carte" id="suivi">
   <h2>À faire sur ce bail</h2>
@@ -16,6 +21,7 @@
   <ol class="etapes">
     {% for e in etapes %}<li><span>{{ e.texte }}</span>{% if e.lien %}<a class="bouton" href="{{ e.lien }}">{{ e.bouton }}</a>{% endif %}</li>{% endfor %}
   </ol>
+  {% elif sit.bail.archive %}<p class="discret" style="margin: 0">Bail archivé : rien à faire. Il n'est plus réindexé ni contrôlé.</p>
   {% else %}<p class="discret" style="margin: 0">Rien à préparer pour l'instant.{% if r %} Prochaine réindexation le {{ r.date | date_fr }}.{% endif %}</p>{% endif %}
   {% if sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list %}<p class="petit" style="margin: 10px 0 0">{{ sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list | length }} écart(s) de facturation à traiter : <a href="#ecarts">voir le détail</a>.</p>{% endif %}
 </div>
@@ -35,7 +41,7 @@
       <dt>Terme du bail</dt><dd>{{ sit.bail.date_fin | date_fr }}{% if sit.bail.date_sortie %} · sortie le {{ sit.bail.date_sortie | date_fr }}{% endif %}</dd>
     </dl>
     {% if sit.bail.reprise_date %}<p class="petit" style="margin: 12px 0 0"><span class="pastille neutre">Bail repris en cours</span> Loyer de {{ sit.bail.reprise_loyer_annuel | eur2 }} constaté au {{ sit.bail.reprise_date | date_fr }}, indice {{ sit.bail.reprise_trimestre }}. Les révisions antérieures ne sont pas recalculées.</p>{% endif %}
-    {% if not sit.bail.calcule %}<p class="discret petit" style="margin: 12px 0 0">Ces montants ont été importés et ne sont pas recalculés. <a href="/baux/{{ sit.bail.id }}/modifier">Compléter les paramètres du bail</a> pour que la console calcule les révisions.</p>{% endif %}
+    {% if not sit.bail.calcule %}{% if not sit.bail.archive %}<p class="discret petit" style="margin: 12px 0 0">Ces montants ont été importés et ne sont pas recalculés. <a href="/baux/{{ sit.bail.id }}/modifier">Compléter les paramètres du bail</a> pour que la console calcule les révisions.</p>{% endif %}{% endif %}
     {% if sit.bail.notes %}<p class="petit" style="margin: 12px 0 0"><span class="fort">Notes.</span> {{ sit.bail.notes }}</p>{% endif %}
   </div>
   <div class="carte">
@@ -148,4 +154,27 @@
   </div>
 </div>
 
+{% if utilisateur.role in ('validation', 'administrateur') %}
+<div class="carte" id="archive">
+  <h2>{{ 'Supprimer ce bail' if sit.bail.archive else 'Archiver ce bail' }}</h2>
+  {% if not sit.bail.archive %}
+  <p class="petit" style="margin-top: 0">Archiver sort le bail du suivi sans rien effacer : il disparaît des listes, des réindexations et des créations, mais sa fiche, ses révisions, ses pièces, son historique et le journal des envois restent, avec le lien vers ce qui a été créé dans Pennylane. C'est réversible. Pour un locataire parti dont on veut garder le bail visible, renseigner plutôt « Sortie du locataire » dans « Modifier le bail ».</p>
+  <form method="post" action="/baux/{{ sit.bail.id }}/archiver" class="confirmation">
+    <label>Motif de l'archivage<input type="text" name="motif" required maxlength="300" placeholder="Locataire parti, doublon, erreur de saisie…" style="min-width: 340px"></label>
+    <button type="submit">Archiver le bail</button>
+  </form>
+  {% if sit.courant %}<p class="petit negatif" style="margin: 10px 0 0">L'abonnement Pennylane n° {{ sit.courant.id }} est en cours : la console ne l'arrête pas. Tant qu'il tourne, il sera signalé dans la société comme « encore actif pour le bail archivé ».</p>{% endif %}
+  {% elif utilisateur.role != 'administrateur' %}
+  <p class="discret petit" style="margin: 0">La suppression définitive d'un bail archivé est réservée à un administrateur.</p>
+  {% elif obstacles %}
+  <p class="petit" style="margin: 0"><span class="fort">Suppression impossible :</span> {{ obstacles | join(' ; ') }}. Le bail reste archivé, ce qui conserve le lien avec Pennylane.</p>
+  {% else %}
+  <p class="petit" style="margin-top: 0">Réservé à un bail créé par erreur. La suppression efface la fiche, ses décisions de révision et ses pièces jointes. L'historique et le journal ne sont pas purgés, et la base est sauvegardée juste avant. Aucun envoi vers Pennylane ne figure au journal pour ce bail.</p>
+  <form method="post" action="/baux/{{ sit.bail.id }}/supprimer" class="confirmation">
+    <label>Pour confirmer, saisir le code du bail <span class="fort">{{ sit.bail.code }}</span><input type="text" name="confirmation" autocomplete="off" required></label>
+    <button type="submit" class="danger">Supprimer définitivement</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

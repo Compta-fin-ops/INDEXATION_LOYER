@@ -5,9 +5,12 @@
 {% set col = collectes.get(d.code) %}
 {% if col and col.message %}<div class="bandeau erreur">Dernière lecture de Pennylane en échec, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}. Les abonnements et factures affichés sont ceux de la lecture précédente.</div>
 {% elif not col and d.source_referentiel != 'portefeuille fictif' %}<div class="bandeau">Pennylane n'est pas encore lu pour cette société. Déposer le jeton de lecture dans l'onglet <a href="/dossiers/{{ d.code }}/pennylane">Connexion Pennylane</a>, puis cliquer sur « Actualiser ».</div>{% endif %}
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 <div class="carte">
   <div class="titre-actions"><h2>Baux</h2><a class="bouton" href="/dossiers/{{ d.code }}/baux/nouveau">Nouveau bail</a></div>
   {{ B.tableau(x, debut, fin) }}
+  {% if a.archives %}<p class="petit discret" style="margin: 12px 0 0">{{ a.archives | length }} bail/baux archivé(s), hors suivi :
+    {% for b in a.archives %}<a href="/baux/{{ b.id }}">{{ b.code }} {{ b.locataire }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
 <div class="carte">
   <h2>Éditions</h2>

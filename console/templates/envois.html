@@ -12,7 +12,7 @@
     <td><a class="fort" href="/envois/{{ e.id }}">{{ e.id }}</a></td>
     <td>{{ e.horodatage[:10] | date_fr }} {{ e.horodatage[11:16] }}</td>
     <td><a href="/dossiers/{{ e.dossier }}">{{ noms.get(e.dossier, e.dossier) }}</a></td>
-    <td><a href="/baux/{{ e.bail_id }}">{{ e.bail_code }}</a> <span class="discret">{{ e.locataire }}</span></td>
+    <td>{% if e.bail_id in baux_presents %}<a href="/baux/{{ e.bail_id }}">{{ e.bail_code }}</a>{% else %}{{ e.bail_code }}{% endif %} <span class="discret">{{ e.locataire }}{{ '' if e.bail_id in baux_presents else ' · bail supprimé depuis' }}</span></td>
     <td>{% if e.nature == 'facture' %}rappel, révision du {{ e.cle[-10:] | date_fr }}{% else %}à partir du {{ e.cle.split('|')[-1] | date_fr }}{% endif %}</td>
     <td>{{ 'Simulation' if e.mode == 'simulation' else 'Pennylane' }}</td>
     <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(e.etat, 'neutre') }}">{{ e.etat | capitalize }}</span></td>

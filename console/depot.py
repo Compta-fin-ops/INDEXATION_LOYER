@@ -172,7 +172,7 @@ def clients_du_dossier(cx: sqlite3.Connection, code: str) -> list[dict]:
         c.setdefault("abonnements", []).append(dict(a))
         if not c["nomme"]:
             c["nom"] = f"Client de l'abonnement « {a['label']} »" if a["label"] else ""
-    for b in cx.execute("SELECT id, code, locataire, customer_id FROM baux WHERE dossier=? AND customer_id IS NOT NULL ORDER BY code", (code,)):
+    for b in cx.execute("SELECT id, code, locataire, customer_id FROM baux WHERE dossier=? AND customer_id IS NOT NULL AND archive IS NULL ORDER BY code", (code,)):
         if b["customer_id"] in clients:
             clients[b["customer_id"]].setdefault("baux", []).append(dict(b))
     for c in clients.values():
@@ -202,8 +202,11 @@ def suggerer_client(locataire: str, clients: list[dict]) -> int | None:
 
 
 def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | None = None,
-            chemin_indices: Path | None = None) -> list[dict]:
-    """[{dossier, baux, abonnements, factures}] pour un dossier ou pour tous.
+            chemin_indices: Path | None = None, archives: bool = False) -> list[dict]:
+    """[{dossier, baux, abonnements, factures, liens, archives}] pour un dossier ou pour tous.
+
+    Un bail archivé sort de `baux` : il n'est plus suivi, ni contrôlé, ni proposé à la création. Il reste listé
+    dans `archives`, et `archives=True` le remet dans `baux` pour l'affichage de sa propre fiche.
 
     Un bail géré par la console (calcule = 1) reçoit ici son loyer en vigueur et ses dates de révision,
     recalculés à la date du jour à partir de ses paramètres, des indices relevés et des décisions de gel."""
@@ -218,7 +221,8 @@ def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | 
     for d in cx.execute(f"SELECT * FROM dossiers {filtre} ORDER BY nom", args).fetchall():
         lire = lambda table, ordre: [dict(r) for r in cx.execute(
             f"SELECT * FROM {table} WHERE dossier=? ORDER BY {ordre}", (d["code"],))]
-        baux = lire("baux", "code")
+        tous = lire("baux", "code")
+        baux = tous if archives else [b for b in tous if not b.get("archive")]
         for b in baux:
             if b.get("calcule") and b.get("date_effet"):
                 if indices is None:
@@ -239,5 +243,6 @@ def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | 
             if e["facture_id"]:
                 liens["factures"][e["facture_id"]] = e["bail_id"]
         sortie.append({"dossier": dict(d), "baux": baux, "abonnements": abonnements,
-                       "factures": lire("factures", "date DESC"), "liens": liens})
+                       "factures": lire("factures", "date DESC"), "liens": liens,
+                       "archives": [b for b in tous if b.get("archive")]})
     return sortie

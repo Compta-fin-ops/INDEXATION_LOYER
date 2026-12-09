@@ -179,3 +179,5 @@ table.chaine .motif { color: var(--rouge); margin-top: 2px; }
 .mode-finalisation.email { border-color: var(--rouge); background: var(--rouge-doux); } .mode-finalisation.email .titre { color: var(--rouge); }
 label.choix-mode { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; }
 label.choix-mode input { margin-top: 4px; }
+button.danger { border-color: var(--rouge); color: var(--rouge); }
+button.danger:hover { background: var(--rouge-doux); }

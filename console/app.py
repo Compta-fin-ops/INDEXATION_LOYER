@@ -90,11 +90,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
-        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation", "/acquitter")) and methode == "POST"):
+        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation", "/acquitter", "/supprimer")) and methode == "POST"):
             return "administrateur"                      # comptes, jetons Pennylane, mode de finalisation, envoi incertain acquitté
         if methode in ("GET", "HEAD", "OPTIONS") or chemin in ("/compte", "/deconnexion"):
             return "lecture"
-        if chemin.endswith(("/abonnement", "/rappel")) or chemin == "/creations":     # création dans Pennylane
+        if chemin.endswith(("/abonnement", "/rappel", "/archiver", "/desarchiver")) or chemin == "/creations":   # création dans Pennylane, archivage
             return "validation"
         return "gestion"
 
@@ -153,9 +153,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         finally:
             referentiel.auteur_courant.reset(jeton_auteur)
 
-    def analyses(code: str | None = None) -> list[dict]:
-        return [rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], jour(), liens=x["liens"])
-                for x in depot.charger(cx, code, jour(), chemin_indices)]
+    def analyses(code: str | None = None, archives: bool = False) -> list[dict]:
+        """Analyse de chaque dossier. Les baux archivés n'y entrent pas, sauf `archives=True` (fiche d'un bail archivé)."""
+        return [rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], jour(), liens=x["liens"],
+                                    archives=[] if archives else x["archives"])
+                for x in depot.charger(cx, code, jour(), chemin_indices, archives)]
 
     def table_indices() -> dict:
         return calcul.table_indices(referentiel.lire_indices(chemin_indices))
@@ -558,14 +560,14 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             lien=lien, params=params, ouvert=bool(params), nb_baux=sum(len(x["lignes"]) for x in societes)))
 
     @app.get("/dossiers/{code}", response_class=HTMLResponse)
-    def dossier(request: Request, code: str):
+    def dossier(request: Request, code: str, message: str = ""):
         """Fiche d'une société, onglet « Baux » : le même tableau que l'accueil, pour cette société seule."""
         an = analyses(code)
         if not an:
             raise HTTPException(404, "Dossier inconnu")
         societes, _ = composer(an)
         return gabarits.TemplateResponse(request, "dossier.html", contexte(
-            request, page="baux", d=an[0]["dossier"], a=an[0], x=societes[0], onglet="baux", debut=None, fin=None))
+            request, page="baux", d=an[0]["dossier"], a=an[0], x=societes[0], onglet="baux", debut=None, fin=None, message=message))
 
     # ------------------------------------------------ clients Pennylane d'une société
     def page_clients(request: Request, code: str, erreur: str = "", message: str = "", statut: int = 200):
@@ -573,7 +575,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         clients = depot.clients_du_dossier(cx, code)
         par_id = {c["id"]: c for c in clients}
         libres = [c for c in clients if not c["baux"]]
-        baux = [dict(r) for r in cx.execute("SELECT id, code, locataire, local, customer_id FROM baux WHERE dossier=? ORDER BY code", (code,))]
+        baux = [dict(r) for r in cx.execute("SELECT id, code, locataire, local, customer_id FROM baux WHERE dossier=? AND archive IS NULL ORDER BY code", (code,))]
         for b in baux:
             b["suggestion"] = None if b["customer_id"] is not None else depot.suggerer_client(b["locataire"], libres)
             b["inconnu"] = b["customer_id"] is not None and b["customer_id"] not in par_id
@@ -597,7 +599,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         champs = await formulaire(request)
         connus = {c["id"]: c for c in depot.clients_du_dossier(cx, code)}
         changes = 0
-        for b in [dict(r) for r in cx.execute("SELECT id, code, customer_id FROM baux WHERE dossier=?", (code,))]:
+        for b in [dict(r) for r in cx.execute("SELECT id, code, customer_id FROM baux WHERE dossier=? AND archive IS NULL", (code,))]:
             cle = f"bail_{b['id']}"
             if cle not in champs:
                 continue
@@ -853,6 +855,13 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             raise HTTPException(404, "Bail inconnu")
         return dict(ligne)
 
+    def bail_actif(bail_id: int) -> dict:
+        """Le bail, pour le modifier ou préparer une création. Un bail archivé se consulte, il ne se travaille plus."""
+        b = ligne_bail(bail_id)
+        if b.get("archive"):
+            raise HTTPException(409, "Bail archivé : le désarchiver avant de le modifier ou de préparer une création.")
+        return b
+
     def revisions(b: dict) -> tuple:
         """(bail du moteur, lignes de révision, décisions par numéro) d'un bail calculé par la console."""
         dec = referentiel.decisions_du_bail(cx, b["id"])
@@ -930,13 +939,13 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.get("/baux/{bail_id}/modifier", response_class=HTMLResponse)
     def bail_modifier(request: Request, bail_id: int):
-        b = ligne_bail(bail_id)
+        b = bail_actif(bail_id)
         return page_bail_form(request, dossier_ou_404(b["dossier"]), b, [], bail_id,
                               avertissement=referentiel.controler_indice_de_depart(b, table_indices()) if b["calcule"] else None)
 
     @app.post("/baux/{bail_id}")
     async def bail_enregistrer(request: Request, bail_id: int):
-        b = ligne_bail(bail_id)
+        b = bail_actif(bail_id)
         champs = await formulaire(request)
         valeurs, erreurs = referentiel.valider(champs)
         if valeurs["code"] and cx.execute("SELECT 1 FROM baux WHERE dossier=? AND code=? AND id<>?",
@@ -953,13 +962,13 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     @app.get("/baux/{bail_id}", response_class=HTMLResponse)
     def bail(request: Request, bail_id: int, message: str = "", erreur: str = ""):
         b = ligne_bail(bail_id)
-        an = analyses(b["dossier"])
+        an = analyses(b["dossier"], archives=bool(b.get("archive")))
         a = an[0]
         s = next(x for x in a["situations"] if x.bail["id"] == bail_id)
         ligne = next(l for l in composer(an)[0][0]["lignes"] if l["sit"].bail["id"] == bail_id)
         r = ligne["r"]
         etapes = []                                      # ce qu'il y a à faire sur ce bail, dans l'ordre
-        if b.get("customer_id") is None:
+        if b.get("customer_id") is None and not b.get("archive"):
             etapes.append({"texte": "Rattacher ce bail à son client Pennylane, pour que la console lise sa facturation.",
                            "lien": f"/dossiers/{b['dossier']}/clients", "bouton": "Choisir le client"})
         if r and not r["publie"] and not r["gel"] and r["jours"] <= 90:       # au-delà, rien à surveiller encore
@@ -978,6 +987,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if s.rappel and s.rappel["echeances"] and s.rappel_facture is None and s.rappel["montant"] > 0:
             etapes.append({"texte": f"Facturer le rappel de loyer : {s.rappel['echeances']} échéance(s) à l'ancien loyer depuis le "
                                     f"{_date_fr(s.rappel['depuis'])}.", "lien": f"/baux/{bail_id}/rappel", "bouton": "Préparer le rappel"})
+        if b.get("archive"):                             # consultation seule : rien à faire, rien à proposer
+            etapes, s.proposition = [], None
         corps = json.dumps(s.proposition["corps"], ensure_ascii=False, indent=2) if s.proposition else None
         lignes, dec, alerte_indice = [], {}, None
         if b["calcule"]:
@@ -987,6 +998,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             request, page="baux", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
             alerte_indice=alerte_indice, message=message, erreur=erreur, mention=rp.mention_speciale(s.bail, jour()),
             etapes=etapes, client=ligne["client"], r=r,
+            obstacles=obstacles_suppression(b),
             pieces=pieces.du_bail(cx, bail_id), NATURES=referentiel.NATURES_PIECE,
             historique=[dict(r) for r in cx.execute(
                 "SELECT * FROM historique WHERE bail_id=? ORDER BY id DESC LIMIT 15", (bail_id,))],
@@ -995,9 +1007,78 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def retour_bail(bail_id: int, **kw) -> RedirectResponse:
         return RedirectResponse(f"/baux/{bail_id}?{urllib.parse.urlencode(kw)}", status_code=303)
 
+    # ------------------------------------------------ archiver, désarchiver, supprimer un bail
+    @app.post("/baux/{bail_id}/archiver")
+    async def bail_archiver(request: Request, bail_id: int):
+        """Sort le bail du suivi sans rien effacer : fiche, révisions, pièces, historique et journal restent, et le lien
+        avec ce qui a été créé dans Pennylane aussi. Réversible."""
+        b = ligne_bail(bail_id)
+        motif = (await formulaire(request)).get("motif", "").strip()[:300]
+        if b.get("archive"):
+            return retour_bail(bail_id, erreur="Ce bail est déjà archivé.")
+        if not motif:
+            return retour_bail(bail_id, erreur="Archivage refusé : indiquer le motif (locataire parti, doublon, erreur de saisie…).")
+        cx.execute("UPDATE baux SET archive=?, archive_motif=? WHERE id=?",
+                   (f"{datetime.now().isoformat(timespec='seconds')} · {request.state.utilisateur['identifiant']}", motif, bail_id))
+        referentiel.tracer(cx, "Bail archivé", f"{b['code']} · {b['locataire']} · motif : {motif}", b["dossier"], bail_id)
+        cx.commit()
+        return retour_bail(bail_id, message="Bail archivé : il n'est plus suivi ni proposé à la création. Rien n'a été effacé.")
+
+    @app.post("/baux/{bail_id}/desarchiver")
+    async def bail_desarchiver(request: Request, bail_id: int):
+        b = ligne_bail(bail_id)
+        if not b.get("archive"):
+            return retour_bail(bail_id, erreur="Ce bail n'est pas archivé.")
+        cx.execute("UPDATE baux SET archive=NULL, archive_motif='' WHERE id=?", (bail_id,))
+        referentiel.tracer(cx, "Bail désarchivé", f"{b['code']} · {b['locataire']}", b["dossier"], bail_id)
+        cx.commit()
+        return retour_bail(bail_id, message="Bail désarchivé : il est de nouveau suivi.")
+
+    def obstacles_suppression(b: dict) -> list[str]:
+        """Ce qui interdit de supprimer un bail : toute trace de lui dans Pennylane. On archive alors, on ne supprime pas."""
+        motifs = []
+        reels = cx.execute("SELECT COUNT(*) AS n FROM envois WHERE bail_id=? AND mode<>'simulation'", (b["id"],)).fetchone()["n"]
+        if reels:
+            motifs.append(f"{reels} envoi(s) vers Pennylane figure(nt) au journal pour ce bail : ce qui a été créé là-bas existe toujours")
+        rappels = cx.execute(
+            "SELECT COUNT(*) AS n FROM factures WHERE dossier=? AND substr(reference, 1, ?)=? AND id NOT IN "
+            "(SELECT facture_id FROM envois WHERE mode='simulation' AND facture_id IS NOT NULL)",
+            (b["dossier"], len(f"console-{b['dossier']}-{b['code']}-"), f"console-{b['dossier']}-{b['code']}-")).fetchone()["n"]
+        if rappels:
+            motifs.append(f"{rappels} facture(s) de Pennylane porte(nt) la référence de ce bail")
+        return motifs
+
+    @app.post("/baux/{bail_id}/supprimer")
+    async def bail_supprimer(request: Request, bail_id: int):
+        """Efface un bail créé par erreur. Réservé à un administrateur, pour un bail déjà archivé et sans aucune trace
+        dans Pennylane ; la base est sauvegardée juste avant. L'historique et le journal ne sont jamais purgés."""
+        b = ligne_bail(bail_id)
+        champs = await formulaire(request)
+        if not b.get("archive"):
+            return retour_bail(bail_id, erreur="Suppression refusée : archiver d'abord le bail.")
+        if champs.get("confirmation", "").strip().upper() != b["code"].upper():
+            return retour_bail(bail_id, erreur=f"Suppression refusée : saisir le code du bail, {b['code']}, pour confirmer.")
+        motifs = obstacles_suppression(b)
+        if motifs:
+            return retour_bail(bail_id, erreur="Suppression refusée : " + " ; ".join(motifs) + ". Le bail reste archivé.")
+        sauvegarde = db.sauvegarder(cx, Path(chemin_db).parent / "sauvegardes").name if str(chemin_db) != ":memory:" else ""
+        empreintes = {r["sha256"] for r in cx.execute("SELECT sha256 FROM pieces WHERE bail_id=?", (bail_id,))}
+        cx.execute("DELETE FROM pieces WHERE bail_id=?", (bail_id,))
+        cx.execute("DELETE FROM decisions WHERE bail_id=?", (bail_id,))
+        cx.execute("DELETE FROM baux WHERE id=?", (bail_id,))
+        referentiel.tracer(cx, "Bail supprimé", f"{b['code']} · {b['locataire']} · {b['local']} · loyer initial {b['loyer_initial_annuel']} · "
+                                               f"archivé pour : {b.get('archive_motif') or ''} · {len(empreintes)} pièce(s) retirée(s)"
+                                               + (f" · sauvegarde {sauvegarde}" if sauvegarde else ""), b["dossier"], bail_id)
+        cx.commit()
+        for sha in empreintes:                           # le fichier ne part que si aucun autre bail ne le porte
+            if not cx.execute("SELECT 1 FROM pieces WHERE sha256=?", (sha,)).fetchone():
+                pieces.chemin_fichier(stockage, sha).unlink(missing_ok=True)
+        return RedirectResponse(f"/dossiers/{b['dossier']}?" + urllib.parse.urlencode(
+            {"message": f"Bail {b['code']} supprimé." + (f" Base sauvegardée avant : {sauvegarde}." if sauvegarde else "")}), status_code=303)
+
     @app.post("/baux/{bail_id}/revisions/{numero}")
     async def revision_decider(request: Request, bail_id: int, numero: int):
-        b = ligne_bail(bail_id)
+        b = bail_actif(bail_id)
         champs = await formulaire(request)
         erreurs: list[str] = []
         courrier_le = referentiel._date(champs.get("courrier_le", ""), "date_effet", erreurs)
@@ -1082,7 +1163,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             except ValueError:
                 continue
             b = cx.execute("SELECT * FROM baux WHERE id=?", (bail_id,)).fetchone()
-            if b is None or not b["calcule"]:
+            if b is None or not b["calcule"] or b["archive"]:
                 continue
             d = referentiel.decisions_du_bail(cx, bail_id).get(numero, {})
             referentiel.enregistrer_decision(cx, dict(b), numero, d.get("decision") or DECISIONS[0], d.get("commentaire") or "", envoye_le)
@@ -1116,7 +1197,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if not 2000 <= annee <= jour().year + 1:
             raise HTTPException(400, "Année hors limites.")
         table, baux = table_indices(), []
-        for b in map(dict, cx.execute("SELECT * FROM baux WHERE dossier=? AND calcule=1 AND date_effet IS NOT NULL ORDER BY code", (code,)).fetchall()):
+        for b in map(dict, cx.execute("SELECT * FROM baux WHERE dossier=? AND calcule=1 AND date_effet IS NOT NULL AND archive IS NULL ORDER BY code", (code,)).fetchall()):
             if (b.get("date_sortie") and str(b["date_sortie"])[:4] < str(annee)) or str(b["reprise_date"] or b["date_effet"])[:4] > str(annee):
                 continue                                 # sorti avant l'année, ou pas encore en vigueur
             dec = referentiel.decisions_du_bail(cx, b["id"])
@@ -1157,7 +1238,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.post("/baux/{bail_id}/pieces")
     async def piece_deposer(request: Request, bail_id: int):
-        b = ligne_bail(bail_id)
+        b = bail_actif(bail_id)
         form = await request.form()
         fichier = form.get("fichier")
         if fichier is None or isinstance(fichier, str) or not fichier.filename:
@@ -1250,7 +1331,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 series.append({"code": code, "dernieres": valeurs[-5:][::-1], "releve": max(o.date_extraction for o in valeurs)})
         table, suivi = calcul.table_indices(obs), []
         noms = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
-        for b in map(dict, cx.execute("SELECT * FROM baux WHERE calcule=1 AND date_effet IS NOT NULL ORDER BY dossier, code").fetchall()):
+        for b in map(dict, cx.execute("SELECT * FROM baux WHERE calcule=1 AND date_effet IS NOT NULL AND archive IS NULL ORDER BY dossier, code").fetchall()):
             dec = {n: d["decision"] for n, d in referentiel.decisions_du_bail(cx, b["id"]).items()}
             _, lignes = referentiel.reviser(b, table, dec, jour())
             echues_sans_indice = [l for l in lignes if l.statut == calcul.STATUT_ATTENDU]
@@ -1275,7 +1356,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     def preparer(bail_id: int):
         """(analyse du dossier, situation du bail, proposition au mode de finalisation de la société, contrôles)."""
-        a = analyses(ligne_bail(bail_id)["dossier"])[0]
+        a = analyses(bail_actif(bail_id)["dossier"])[0]
         return preparer_situation(a, next(x for x in a["situations"] if x.bail["id"] == bail_id))
 
     def preparer_situation(a: dict, sit):
@@ -1296,7 +1377,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
         `interroger` : demander à Pennylane si une facture porte déjà la référence du rappel. La liste des créations
         en lot s'en passe à l'affichage (elle s'en tient aux factures déjà collectées) ; la création, jamais."""
-        a = analyses(ligne_bail(bail_id)["dossier"])[0]
+        a = analyses(bail_actif(bail_id)["dossier"])[0]
         return preparer_rappel_situation(a, next(x for x in a["situations"] if x.bail["id"] == bail_id), interroger)
 
     def preparer_rappel_situation(a: dict, sit, interroger: bool = True):
@@ -1322,7 +1403,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
         Retourne {envoi, etat, erreur, statut}. `envoi` vaut None si rien n'a été tenté : l'erreur dit pourquoi."""
         refus = lambda erreur, statut: {"envoi": None, "etat": "", "erreur": erreur, "statut": statut}
-        code_dossier = ligne_bail(bail_id)["dossier"]
+        bail_vise = ligne_bail(bail_id)
+        if bail_vise.get("archive"):                     # jamais de création pour un bail archivé, même par un formulaire ancien
+            return refus("Bail archivé : aucune création. Le désarchiver d'abord.", 409)
+        code_dossier = bail_vise["dossier"]
         if relire and not sans_appel(code_dossier):      # relecture de Pennylane juste avant d'écrire
             if not all(x["ok"] for x in collecter(code_dossier)):
                 return refus("Relecture de Pennylane impossible : aucun envoi sans état à jour.", 409)
@@ -1623,7 +1707,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def reglages(request: Request):
         """Ce qui ne sert pas tous les jours : sociétés, import, indices, comptes."""
         societes = [dict(r) for r in cx.execute(
-            "SELECT d.code, d.nom, d.variable_jeton, d.sandbox_confirme, d.source_referentiel, (SELECT COUNT(*) FROM baux b WHERE b.dossier=d.code) AS baux "
+            "SELECT d.code, d.nom, d.variable_jeton, d.sandbox_confirme, d.source_referentiel, (SELECT COUNT(*) FROM baux b WHERE b.dossier=d.code AND b.archive IS NULL) AS baux "
             "FROM dossiers d ORDER BY d.nom")]
         for d in societes:
             d["lecture"] = bool(jetons.source(d["variable_jeton"]))
@@ -1634,7 +1718,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def envois(request: Request, lot: str = ""):
         noms = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
         return gabarits.TemplateResponse(request, "envois.html", contexte(
-            request, page="envois", envois=ecriture.journal(cx, lot=lot), noms=noms, lot=lot))
+            request, page="envois", envois=ecriture.journal(cx, lot=lot), noms=noms, lot=lot,
+            baux_presents={r["id"] for r in cx.execute("SELECT id FROM baux")}))
 
     @app.get("/envois/{envoi_id}", response_class=HTMLResponse)
     def envoi(request: Request, envoi_id: int):
@@ -1647,7 +1732,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         except ValueError:
             mode = None
         return gabarits.TemplateResponse(request, "envoi.html", contexte(
-            request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode))
+            request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode,
+            bail_existe=cx.execute("SELECT 1 FROM baux WHERE id=?", (e["bail_id"],)).fetchone() is not None))
 
     @app.post("/envois/{envoi_id}/acquitter")
     async def envoi_acquitter(request: Request, envoi_id: int):

@@ -217,7 +217,7 @@ MIGRATIONS = {
              ("methode", "TEXT DEFAULT 'Chaînée'"), ("plafond_annuel_pct", "REAL"), ("duree_ans", "INTEGER"),
              ("date_sortie", "TEXT"), ("notes", "TEXT DEFAULT ''"),
              ("reprise_date", "TEXT"), ("reprise_loyer_annuel", "REAL"), ("reprise_trimestre", "TEXT"),
-             ("mention_historique", "TEXT DEFAULT ''")),
+             ("mention_historique", "TEXT DEFAULT ''"), ("archive", "TEXT"), ("archive_motif", "TEXT DEFAULT ''")),
     "envois": (("auteur", "TEXT DEFAULT ''"), ("nature", "TEXT DEFAULT 'abonnement'"), ("facture_id", "INTEGER"),
                ("lot", "TEXT DEFAULT ''"), ("verification", "TEXT DEFAULT ''"), ("acquitte", "TEXT DEFAULT ''")),
     "abonnements": (("parametres", "TEXT DEFAULT ''"),),
