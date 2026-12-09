@@ -7,8 +7,8 @@ Règle de construction : ne rien faire qui puisse mettre des données en danger.
     brouillon (mode « awaiting_validation » imposé ici, réglable nulle part), une facture de rappel
     est créée avec `draft: true` imposé de même.
   - L'écriture est désactivée par défaut, dossier par dossier. Elle n'existe que pour un dossier doté d'un jeton
-    d'écriture, distinct du jeton de lecture, déposé par un administrateur depuis la page « Raccordement
-    Pennylane » (rangé dans le coffre du système sous le nom du jeton de lecture suivi de _ECRITURE).
+    d'écriture, distinct du jeton de lecture, déposé par un administrateur depuis l'onglet « Connexion
+    Pennylane » de la société (rangé dans le coffre du système sous le nom du jeton de lecture suivi de _ECRITURE).
   - Une base de test n'écrit que dans un environnement de test Pennylane (Sandbox) : le dossier doit y avoir été
     reconnu comme tel par la console, puis déclaré par un administrateur. Toute autre création y est simulée.
   - Un envoi n'a lieu que si TOUS les contrôles bloquants passent, sur des données relues à l'instant.
