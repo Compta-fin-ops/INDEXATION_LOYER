@@ -18,7 +18,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from . import calcul
+from . import calcul, charte
 from .baux import Bail, est_gel
 from .insee import Observation, charger_config
 from .workbook import Saisies, Societe
@@ -123,15 +123,15 @@ def valeurs_courrier(societe: Societe, bail: Bail, l: calcul.LigneRevision) -> d
 
 
 def _styles():
-    ss = getSampleStyleSheet()
-    base = ParagraphStyle("base", parent=ss["Normal"], fontName="Helvetica", fontSize=10.5, leading=14, alignment=TA_JUSTIFY, spaceAfter=7)
+    """Styles du courrier, pris dans la charte : texte en encre, titres et objet en marine, notes en gris."""
+    base = ParagraphStyle("base", parent=charte.CORPS, alignment=TA_JUSTIFY)
     return {
         "base": base,
-        "droite": ParagraphStyle("droite", parent=base, alignment=TA_RIGHT),
-        "entete": ParagraphStyle("entete", parent=base, fontName="Helvetica-Bold", fontSize=11, alignment=0, spaceAfter=0),
-        "petit": ParagraphStyle("petit", parent=base, fontSize=8, leading=10, textColor=colors.grey),
-        "objet": ParagraphStyle("objet", parent=base, fontName="Helvetica-Bold", spaceBefore=6, spaceAfter=10, alignment=0),
-        "demo": ParagraphStyle("demo", parent=base, fontName="Helvetica-Bold", textColor=colors.red, alignment=1),
+        "droite": ParagraphStyle("droite", parent=charte.CORPS, alignment=TA_RIGHT),
+        "entete": ParagraphStyle("entete", parent=charte.TITRE_2, spaceBefore=0, spaceAfter=1),
+        "petit": ParagraphStyle("petit", parent=charte.LEGENDE, spaceAfter=7),
+        "objet": ParagraphStyle("objet", parent=charte.CORPS, fontName=charte.GRAS, textColor=charte.MARINE, spaceBefore=6, spaceAfter=3),
+        "demo": charte.DEMO,
     }
 
 
@@ -142,6 +142,17 @@ def _xml(texte) -> str:
 
 def _nl(texte: str) -> str:
     return _xml(texte).replace("\n", "<br/>")
+
+
+def _synthese(v: dict, l: calcul.LigneRevision, gel: bool, attente: bool) -> list[tuple[str, str]]:
+    """Les trois cases qui ouvrent le courrier : le locataire y lit la réponse avant le détail."""
+    jour = f"{l.echeance.date_revision:%d/%m/%Y}"
+    if attente:
+        return [("Loyer annuel HT en cours", v["loyer_precedent_annuel"]), ("Révision du", jour), ("Indice", "Non encore publié")]
+    if gel:
+        return [("Loyer annuel HT", v["loyer_precedent_annuel"]), ("Révision du", jour), ("Décision", "Loyer maintenu")]
+    variation = f"{l.variation_pct * 100:+.2f} %".replace(".", ",").replace("-", "−") if l.variation_pct is not None else "—"
+    return [("Nouveau loyer annuel HT", v["loyer_nouveau_annuel"]), ("À compter du", jour), ("Variation du loyer", variation)]
 
 
 def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict | None = None,
@@ -157,19 +168,14 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
                             title=f"Révision de loyer – {bail.local}", author=societe.nom)
     vx = {**v, **{k: _xml(v[k]) for k in ("locataire", "local", "bailleur", "signataire", "qualite") if k in v}}   # dans un paragraphe
     mention = modele["mention_bas_de_page"].format(**v)
+    largeur_texte = A4[0] - 44 * mm - 12                 # largeur utile : la page, ses marges, le retrait du cadre
 
     def _pied(canvas, _doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7.5)
-        canvas.setFillColor(colors.grey)
-        largeur = A4[0] - 44 * mm
+        largeur = largeur_texte - (18 * mm if _doc.page > 1 else 0)
         texte = mention
-        while canvas.stringWidth(texte, "Helvetica", 7.5) > largeur and len(texte) > 10:
+        while canvas.stringWidth(texte, charte.NORMAL, 7.5) > largeur and len(texte) > 10:
             texte = texte[:-4] + "…"
-        canvas.drawString(22 * mm, 12 * mm, texte)
-        if _doc.page > 1:
-            canvas.drawRightString(A4[0] - 22 * mm, 16 * mm, f"Page {_doc.page}")
-        canvas.restoreState()
+        charte.pied(canvas, texte, A4[0], 22 * mm + 6, _doc.page if _doc.page > 1 else None)
     el = []
     if societe.demo:
         el += [Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES", st["demo"]), Spacer(1, 4 * mm)]
@@ -186,7 +192,8 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
     objet = modele["objet_gel" if gel else "objet_attente" if attente else "objet_application"].format(**vx)
     el += [Paragraph(f"Objet : {objet}", st["objet"]),
            Paragraph(f"Bail du {v['date_effet_bail']} – locaux : {_xml(bail.local)}", st["petit"]),
-           Spacer(1, 3 * mm), Paragraph(modele["intro"], st["base"])]
+           Spacer(1, 2 * mm), charte.synthese(_synthese(v, l, gel, attente), largeur_texte),
+           Spacer(1, 5 * mm), Paragraph(modele["intro"], st["base"])]
     if gel:
         paras = list(modele["gel"])
         if l.decision.endswith("rattrapage possible") or bail.methode == "Base fixe":
@@ -201,22 +208,21 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
         el.append(Paragraph(ptxt.format(**vx), st["base"]))
 
     if not attente:
-        cadre = lambda t, entete=True: t.setStyle(TableStyle([
-            ("FONT", (0, 0), (-1, -1), "Helvetica", 9.5), *([("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 9.5),
-                                                             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2"))] if entete else []),
-            ("ALIGN", (1, 0), (-1, -1), "RIGHT"), ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFBFBF")),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3), ("TOPPADDING", (0, 0), (-1, -1), 3)]))
+        # tableaux de la charte : en-tête marine, un filet sous chaque ligne, total sous un filet marine, sans fond
+        cadre = lambda t, entete=True, total=False: t.setStyle(TableStyle([
+            *charte.style_tableau(entete, total, 9), ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            *([("LINEABOVE", (0, 0), (-1, 0), 0.5, charte.GRAPHITE)] if not entete else [])]))
         # 1. le calcul de l'indice
         calc = [[f"Indice {v['indice']} du {v['trimestre_reference']}", v["valeur_reference"]],
                 [f"Indice {v['indice']} du {v['trimestre_precedent']}", v["valeur_precedente"]],
                 ["Variation de l'indice", f"{(l.coefficient - 1) * 100:+.2f} %".replace(".", ",") if l.coefficient else "—"]]
-        t = Table(calc, colWidths=[105 * mm, 45 * mm], hAlign="LEFT")
+        t = Table(calc, colWidths=[largeur_texte * 0.7, largeur_texte * 0.3], hAlign="LEFT")
         cadre(t, entete=False)
         el += [Spacer(1, 1 * mm), t, Spacer(1, 4 * mm)]
         # 2. ce qui change pour le locataire : annuel, puis chaque échéance, jusqu'au montant TTC à régler
         u = v["unite"]
         avant, apres = montants_echeance(bail, l.loyer_precedent), montants_echeance(bail, l.loyer_precedent if gel else l.loyer_retenu)
-        titre_col = ParagraphStyle("tc", parent=st["base"], fontName="Helvetica-Bold", fontSize=9.5, leading=11, alignment=TA_RIGHT, spaceAfter=0)
+        titre_col = ParagraphStyle("tc", parent=charte.ENTETE_DROITE, fontSize=9, leading=11)
         tab = [["", Paragraph("Avant<br/>la révision", titre_col),
                 Paragraph("Maintenu" if gel else "À compter de<br/>" + v["mois_revision"], titre_col)],
                ["Loyer annuel hors taxes", v["loyer_precedent_annuel"], v["loyer_nouveau_annuel"]],
@@ -225,10 +231,8 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
             tab.append([f"Provision sur charges hors taxes, par {u}", _eur(avant["charges"]), _eur(apres["charges"])])
         tab += [[f"TVA à {bail.tva_pct:g} %, par {u}".replace(".", ","), _eur(avant["tva"]), _eur(apres["tva"])],
                 [f"Montant à régler TTC, par {u}", _eur(avant["ttc"]), _eur(apres["ttc"])]]
-        t = Table(tab, colWidths=[72 * mm, 38 * mm, 46 * mm], hAlign="LEFT")
-        cadre(t)
-        t.setStyle(TableStyle([("FONT", (0, -1), (-1, -1), "Helvetica-Bold", 9.5),
-                               ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F2F2F2"))]))
+        t = Table(tab, colWidths=[largeur_texte * 0.46, largeur_texte * 0.24, largeur_texte * 0.30], hAlign="LEFT")
+        cadre(t, total=True)
         el += [t, Spacer(1, 5 * mm)]
         if not gel and avant["ttc"] != apres["ttc"] and modele.get("virement"):
             suite = modele.get("rappel_baisse" if apres["ttc"] < avant["ttc"] else "rappel_hausse", "")

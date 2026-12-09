@@ -57,6 +57,22 @@ de l'ancien classeur. Un test vérifie que la console retrouve, bail par bail, l
 
 La console édite ; elle n'envoie rien. La date d'envoi d'un courrier est celle que vous posez.
 
+### Mise en forme des éditions
+
+Les quatre éditions PDF suivent la charte graphique du cabinet, reprise dans `indexation_loyer/charte.py` :
+marine pour les titres et les en-têtes de tableau, vert-de-gris pour l'accent, neutres sans teinte, police
+DM Sans (fichiers dans `indexation_loyer/polices/`, repli sur Helvetica s'ils manquent), angles vifs.
+
+| Élément | Règle appliquée |
+|---|---|
+| Ouverture | Encadré de synthèse sur fond papier, filet marine en tête, trois cases : le lecteur y lit la réponse avant le détail |
+| Tableaux | En-tête marine à texte blanc, un filet sous chaque ligne, ni quadrillage vertical ni lignes alternées ; total sous un filet marine, sans fond |
+| Montants | Chiffres de chasse égale, alignés à droite |
+| Écarts de la situation des loyers | Hausse de loyer, favorable au bailleur : vert-de-gris gras. Baisse : vermillon gras précédé d'un petit carré. Le signe est toujours écrit |
+| Courrier au locataire | Aucune couleur d'écart : une hausse n'y est pas présentée comme favorable |
+
+Ni le logo ni les mentions du cabinet ne figurent sur ces documents : les courriers partent au nom du bailleur.
+
 ### Reprendre un bail en cours, avec son historique
 
 | Situation | Comment la saisir |

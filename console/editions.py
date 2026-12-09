@@ -11,12 +11,18 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from indexation_loyer import charte
 from indexation_loyer.baux import est_gel
 
 
 def _xml(texte) -> str:
     """Texte saisi ou lu dans Pennylane vers le balisage des paragraphes : rien n'y est interprété."""
     return escape(str(texte or ""))
+
+
+def _signe(x: float) -> str:
+    """Montant précédé de son signe : un écart s'écrit toujours avec + ou −."""
+    return ("+" if x > 0.005 else "−" if x < -0.005 else "") + _eur(abs(x))
 
 
 def _eur(x) -> str:
@@ -65,33 +71,34 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
     """PDF paysage : les révisions de loyer d'une société sur une année civile."""
     lignes = lignes_etat(baux, annee, aujourdhui)
     ss = getSampleStyleSheet()
-    base = ParagraphStyle("b", parent=ss["Normal"], fontName="Helvetica", fontSize=8, leading=10)
-    petit = ParagraphStyle("p", parent=base, fontSize=7, leading=9, textColor=colors.grey)
+    base = ParagraphStyle("b", parent=charte.CELLULE, fontSize=8, leading=10.5)
+    petit = ParagraphStyle("p", parent=base, fontSize=7, leading=9.5, textColor=charte.GRIS)
     droite = ParagraphStyle("d", parent=base, alignment=2)
-    gras_droite = ParagraphStyle("gd", parent=droite, fontName="Helvetica-Bold")
-    titre = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=14, leading=18)
+    gras_droite = ParagraphStyle("gd", parent=droite, fontName=charte.CHIFFRES_GRAS)
+    titre = ParagraphStyle("t", parent=charte.TITRE_1, spaceAfter=2)
+    sous_titre = ParagraphStyle("st", parent=charte.CORPS, textColor=charte.GRIS, spaceAfter=8)
     tampon = io.BytesIO()
     doc = SimpleDocTemplate(tampon, pagesize=landscape(A4), leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm,
                             bottomMargin=16 * mm, title=f"Révisions de loyer {annee} – {societe['nom']}", author=societe["nom"])
     el = []
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
-                            ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
+                            charte.DEMO))
     el += [Paragraph(f"Révisions de loyer de l'année {annee}", titre),
            Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + f" · état établi le {aujourdhui:%d/%m/%Y}", base), Spacer(1, 5 * mm)]
     entete = ["Bail", "Locataire et local", "Révision", "Indice de référence", "Indice précédent", "Coefficient",
               "Loyer annuel HT avant", "Loyer annuel HT après", "Variation", "Suite donnée"]
-    corps = [[Paragraph(f"<b>{t}</b>", base) for t in entete]]
+    corps = [[Paragraph(t, charte.ENTETE_DENSE) for t in entete]]
     total_debut = total_fin = 0.0
     for x in lignes:
         b, l = x["bail"], x["l"]
-        suite = x["nature"] + (f"<br/><font color='grey'>{_xml(x['commentaire'])}</font>" if x["commentaire"] else "") + (
-            f"<br/><font color='grey'>courrier du {date.fromisoformat(x['courrier_le']):%d/%m/%Y}</font>" if x["courrier_le"] else "")
+        suite = x["nature"] + (f"<br/><font color='#666a6d'>{_xml(x['commentaire'])}</font>" if x["commentaire"] else "") + (
+            f"<br/><font color='#666a6d'>courrier du {date.fromisoformat(x['courrier_le']):%d/%m/%Y}</font>" if x["courrier_le"] else "")
         apres = None if l is None else (l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu)
         corps.append([
             Paragraph(f"<b>{_xml(b['code'])}</b>", base),
-            Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='grey'>{_xml(b.get('local'))}</font>", base),
+            Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='#666a6d'>{_xml(b.get('local'))}</font>", base),
             Paragraph(f"{l.echeance.date_revision:%d/%m/%Y}" if l else "—", base),
             Paragraph(f"{b.get('indice')} {l.echeance.trimestre_reference}<br/>{_nb(l.indice_reference)}" if l else "—", base),
             Paragraph(f"{l.trimestre_precedent_effectif}<br/>{_nb(l.indice_precedent)}" if l else "—", base),
@@ -105,23 +112,15 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
     corps.append([Paragraph("<b>Total</b>", base), Paragraph(f"{len(lignes)} bail/baux", base), "", "", "", "",
                   Paragraph(_eur(total_debut), gras_droite), Paragraph(_eur(total_fin), gras_droite),
                   Paragraph(f"{(total_fin / total_debut - 1) * 100:+.2f} %".replace(".", ",") if total_debut else "—", droite), ""])
-    tableau = Table(corps, colWidths=[14 * mm, 62 * mm, 20 * mm, 27 * mm, 22 * mm, 19 * mm, 27 * mm, 27 * mm, 17 * mm, 34 * mm], repeatRows=1)
-    tableau.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, -2), 0.3, colors.HexColor("#BFBFBF")), ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black),
-        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    tableau = Table(corps, colWidths=[14 * mm, 59 * mm, 23 * mm, 27 * mm, 22 * mm, 19 * mm, 27 * mm, 27 * mm, 17 * mm, 34 * mm], repeatRows=1)
+    tableau.setStyle(TableStyle(charte.style_tableau(True, True, 8, 4)))
     el += [tableau, Spacer(1, 4 * mm),
            Paragraph("Loyers annuels hors taxes et hors charges. « Avant » : loyer en vigueur avant la révision de l'année, ou loyer de l'année "
                      "en l'absence de révision. Le total « après » additionne les loyers en vigueur au 31 décembre. Indices publiés par l'INSEE. "
                      "Document d'information ; seules les stipulations de chaque bail font foi.", petit)]
 
     def pied(canvas, d):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(colors.grey)
-        canvas.drawString(14 * mm, 9 * mm, f"{societe['nom']} – révisions de loyer {annee}")
-        canvas.drawRightString(landscape(A4)[0] - 14 * mm, 9 * mm, f"Page {d.page}")
-        canvas.restoreState()
+        charte.pied(canvas, f"{societe['nom']} – révisions de loyer {annee}", landscape(A4)[0], 14 * mm + 6, d.page)
     doc.build(el, onFirstPage=pied, onLaterPages=pied)
     return tampon.getvalue()
 
@@ -172,28 +171,27 @@ def lignes_situation(baux: list[dict], aujourdhui: date, horizon_jours: int = HO
 def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: date, fictif: bool = False) -> bytes:
     """PDF paysage remis au gérant, pour information : loyers révisés, révisions à venir avec ou sans indice publié."""
     ss = getSampleStyleSheet()
-    base = ParagraphStyle("b", parent=ss["Normal"], fontName="Helvetica", fontSize=8, leading=10)
-    petit = ParagraphStyle("p", parent=base, fontSize=7, leading=9, textColor=colors.grey)
+    base = ParagraphStyle("b", parent=charte.CELLULE, fontSize=8, leading=10.5)
+    petit = ParagraphStyle("p", parent=base, fontSize=7, leading=9.5, textColor=charte.GRIS)
     droite = ParagraphStyle("d", parent=base, alignment=2)
-    gras_droite = ParagraphStyle("gd", parent=droite, fontName="Helvetica-Bold")
-    titre = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=14, leading=18)
-    section = ParagraphStyle("s", parent=base, fontName="Helvetica-Bold", fontSize=10, leading=13, spaceBefore=8, spaceAfter=3)
+    gras_droite = ParagraphStyle("gd", parent=droite, fontName=charte.CHIFFRES_GRAS)
+    titre = ParagraphStyle("t", parent=charte.TITRE_1, spaceAfter=2)
+    sous_titre = ParagraphStyle("st", parent=charte.CORPS, textColor=charte.GRIS, spaceAfter=8)
+    section = ParagraphStyle("s", parent=charte.TITRE_2, fontSize=11, leading=14, spaceBefore=12, spaceAfter=5)
 
     largeur = landscape(A4)[0]
     tampon = io.BytesIO()
     doc = SimpleDocTemplate(tampon, pagesize=landscape(A4), leftMargin=14 * mm, rightMargin=14 * mm, topMargin=14 * mm,
                             bottomMargin=16 * mm, title=f"Situation des loyers – {societe['nom']}", author=societe["nom"])
-    style = TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#BFBFBF")),
-        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)])
-    en = lambda titres: [Paragraph(f"<b>{t}</b>", base) for t in titres]
+    style = TableStyle(charte.style_tableau(True, False, 8, 4))
+    en = lambda titres: [Paragraph(t, charte.ENTETE_DENSE) for t in titres]
     bail = lambda b: [Paragraph(f"<b>{_xml(b['code'])}</b>", base),
-                      Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='grey'>{_xml(b.get('local'))}</font>", base)]
+                      Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='#666a6d'>{_xml(b.get('local'))}</font>", base)]
     pct = lambda v: "—" if v is None else f"{v * 100:+.2f} %".replace(".", ",")
+    sens = lambda v: None if not v or abs(v) < 0.00005 else v > 0      # une hausse de loyer est favorable au bailleur
     tri = lambda t: (t or "").replace("-", " ")
     indice = lambda l: (f"{l['indice']} {tri(l['trimestre'])} : {_nb(l['valeur'])}<br/>"
-                        f"<font color='grey'>contre {tri(l['precedent'])} : {_nb(l['valeur_precedente'])}</font>")
+                        f"<font color='#666a6d'>contre {tri(l['precedent'])} : {_nb(l['valeur_precedente'])}</font>")
 
     def tableau_variations(lignes: list[dict], total: str) -> Table:
         corps = [en(["Bail", "Locataire et local", "Réindexation au", "Indice", "Ancien loyer", "Nouveau loyer", "Variation",
@@ -204,8 +202,10 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
             observation = "Gel décidé : loyer maintenu" if l["gel"] else "Hausse plafonnée par le bail" if l["plafonne"] else (
                 "Baisse de l'indice" if variation is not None and variation < 0 else "")
             corps.append([*bail(l["bail"]), Paragraph(f"<b>{l['date']:%d/%m/%Y}</b>", base), Paragraph(indice(l), base),
-                          Paragraph(_eur(l["avant"]), droite), Paragraph(_eur(l["apres"]), gras_droite), Paragraph(pct(variation), droite),
-                          Paragraph(_eur(l["apres"] - l["avant"]) if l["apres"] is not None and l["avant"] is not None else "—", droite),
+                          Paragraph(_eur(l["avant"]), droite), Paragraph(_eur(l["apres"]), gras_droite),
+                          Paragraph(charte.ecart(pct(variation).replace("-", "−"), sens(variation)), droite),
+                          Paragraph(charte.ecart(_signe(l["apres"] - l["avant"]), sens(l["apres"] - l["avant"]))
+                                    if l["apres"] is not None and l["avant"] is not None else "—", droite),
                           Paragraph(observation, petit)])
             total_avant += l["avant"] or 0
             total_apres += l["apres"] or 0
@@ -214,17 +214,21 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
                       Paragraph(_eur(total_apres - total_avant), gras_droite), Paragraph(total, petit)])
         t = Table(corps, colWidths=[13 * mm, 62 * mm, 22 * mm, 42 * mm, 26 * mm, 26 * mm, 17 * mm, 24 * mm, 37 * mm], repeatRows=1)
         t.setStyle(style)
-        t.setStyle(TableStyle([("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))
+        t.setStyle(TableStyle(charte.style_tableau(True, True, 8, 4)))
         return t
 
     el = []
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
-                            ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
+                            charte.DEMO))
     el += [Paragraph(f"Situation des loyers au {aujourdhui:%d/%m/%Y}", titre),
            Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + " · loyers annuels hors taxes et hors charges · document d'information", base)]
 
+    nb = lambda n: f"{n} bail" if n == 1 else f"{n} baux"
+    el += [charte.synthese([("Réindexés depuis douze mois", nb(len(groupes["revises"]))),
+                            ("À venir, indice publié", nb(len(groupes["connus"]))),
+                            ("En attente d'indice", nb(len(groupes["attente"])))], largeur - 28 * mm - 12), Spacer(1, 2 * mm)]
     el.append(Paragraph(f"1. Loyers réindexés au cours des douze derniers mois : {len(groupes['revises'])}", section))
     el.append(tableau_variations(groupes["revises"], "loyers en vigueur") if groupes["revises"] else Paragraph("Aucun.", base))
 
@@ -260,12 +264,7 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
                      "seules les stipulations du bail font foi.", petit)]
 
     def pied(canvas, d):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7)
-        canvas.setFillColor(colors.grey)
-        canvas.drawString(14 * mm, 9 * mm, f"{societe['nom']} – situation des loyers au {aujourdhui:%d/%m/%Y}")
-        canvas.drawRightString(largeur - 14 * mm, 9 * mm, f"Page {d.page}")
-        canvas.restoreState()
+        charte.pied(canvas, f"{societe['nom']} – situation des loyers au {aujourdhui:%d/%m/%Y}", largeur, 14 * mm + 6, d.page)
     doc.build(el, onFirstPage=pied, onLaterPages=pied)
     return tampon.getvalue()
 
@@ -299,11 +298,11 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
            attendu_ttc: float | None = None, unite: str = "mois", fictif: bool = False) -> bytes:
     """PDF : relevé des factures du bail ; précédé, si `courrier`, d'une demande cordiale de régularisation."""
     ss = getSampleStyleSheet()
-    base = ParagraphStyle("b", parent=ss["Normal"], fontName="Helvetica", fontSize=10, leading=13.5, spaceAfter=6)
-    petit = ParagraphStyle("p", parent=base, fontSize=8, leading=10, textColor=colors.grey, spaceAfter=0)
-    cell = ParagraphStyle("c", parent=base, fontSize=8.5, leading=10.5, spaceAfter=0)
+    base = ParagraphStyle("b", parent=charte.CORPS, spaceAfter=6)
+    petit = charte.LEGENDE
+    cell = charte.CELLULE
     droite = ParagraphStyle("d", parent=base, alignment=2)
-    titre = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=4, spaceAfter=8)
+    titre = ParagraphStyle("t", parent=charte.TITRE_2, spaceBefore=4, spaceAfter=3)
     total_du = round(sum(l["reste"] for l in lignes), 2)
     nl = lambda t: _xml(t).replace("\n", "<br/>")
     tampon = io.BytesIO()
@@ -312,7 +311,7 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
     el = []
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
-                            ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
+                            charte.DEMO))
     el += [Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f"<br/>{nl(societe.get('adresse'))}" if societe.get("adresse") else ""), base),
            Spacer(1, 6 * mm),
            Paragraph(f"<b>{_xml(bail.get('locataire'))}</b>" + (f"<br/>{nl(bail.get('adresse_locataire'))}" if bail.get("adresse_locataire") else ""), droite),
@@ -336,7 +335,7 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
     el.append(Paragraph(f"Relevé des factures du {depuis:%d/%m/%Y} au {aujourdhui:%d/%m/%Y}", titre))
     el.append(Paragraph(f"Bail {_xml(bail.get('code'))} · {_xml(bail.get('local'))}", petit))
     el.append(Spacer(1, 3 * mm))
-    corps = [[Paragraph(f"<b>{t}</b>", cell) for t in ("Date", "Facture", "Échéance", "Montant TTC", "Réglé", "Reste dû", "Statut")]]
+    corps = [[Paragraph(t, charte.ENTETE) for t in ("Date", "Facture", "Échéance", "Montant TTC", "Réglé", "Reste dû", "Statut")]]
     for l in lignes:
         corps.append([Paragraph(f"{l['date']:%d/%m/%Y}", cell), Paragraph(_xml(l["numero"]) or "—", cell),
                       Paragraph(f"{l['echeance']:%d/%m/%Y}" if l["echeance"] else "—", cell),
@@ -348,9 +347,7 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
                   Paragraph(f"<b>{_eur(round(sum(l['regle'] for l in lignes), 2))}</b>", ParagraphStyle("cd", parent=cell, alignment=2)),
                   Paragraph(f"<b>{_eur(total_du)}</b>", ParagraphStyle("cd", parent=cell, alignment=2)), ""])
     t = Table(corps, colWidths=[20 * mm, 30 * mm, 20 * mm, 26 * mm, 24 * mm, 24 * mm, 26 * mm], repeatRows=1)
-    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#D9E1F2")), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                           ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#BFBFBF")),
-                           ("LINEABOVE", (0, -1), (-1, -1), 0.8, colors.black)]))
+    t.setStyle(TableStyle(charte.style_tableau(True, True, 8.5)))
     el += [t, Spacer(1, 4 * mm),
            Paragraph("Montants toutes taxes comprises. Règlements tels qu'enregistrés en comptabilité à la date du relevé.", petit)]
     doc.build(el)
