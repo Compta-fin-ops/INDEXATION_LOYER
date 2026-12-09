@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block titre %}Réindexations · Console des loyers{% endblock %}
+{% macro creation(c, l) %}
+  {% if c.pret %}{% if etape == 'creer' %}<label class="case"><input type="checkbox" name="choix" value="{{ c.cle }}" aria-label="Créer"{{ ' checked' if not c.avertissements }}> {% endif %}<span class="pastille a_traiter">À créer</span>{% if etape == 'creer' %}</label>{% endif %}
+  {% else %}<span class="pastille bloquant">Bloqué</span>{% endif %}
+  <span class="fort">{{ c.montant | eur2 }}</span>{% if c.simule %} <span class="pastille neutre">simulé</span>{% endif %}
+  <div class="discret">{{ c.periode }} · <a href="/baux/{{ l.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">détail</a></div>
+  {% for k in c.bloquants %}<div class="motif">{{ k.detail or k.libelle }}</div>{% endfor %}
+  {% if c.pret and etape == 'creer' %}{% for k in c.avertissements %}<div class="discret">! {{ k.libelle }}{% if k.detail %} : {{ k.detail }}{% endif %}</div>{% endfor %}
+  {% elif c.pret and c.avertissements %}<div class="discret">{{ c.avertissements | length }} avertissement(s) à lire avant de créer</div>{% endif %}
+{% endmacro %}
+{% block contenu %}
+<h1>Réindexations</h1>
+<p class="sous-titre">Toutes les sociétés, une ligne par réindexation : celles dont l'indice se fait attendre, celles à venir sous {{ horizon }} jours, et tout ce qui reste à créer dans Pennylane. Chaque ligne avance de gauche à droite.</p>
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% if resultats is not none %}
+<div class="carte">
+  <h2>Résultat du lot {{ lot }}</h2>
+  <div class="defile"><table>
+    <thead><tr><th>Dossier</th><th>Bail</th><th>Nature</th><th>Issue</th><th>Détail</th></tr></thead>
+    <tbody>
+    {% for r in resultats %}
+    <tr><td>{{ r.bail.dossier }}</td><td><a class="fort" href="/baux/{{ r.bail.id }}">{{ r.bail.code }}</a> {{ r.bail.locataire }}</td>
+      <td>{{ 'Facture de rappel' if r.nature == 'facture' else 'Abonnement' }}</td>
+      <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(r.etat, 'neutre') }}">{{ r.etat | capitalize }}</span></td>
+      <td class="petit">{% if r.envoi %}<a href="/envois/{{ r.envoi }}">envoi n° {{ r.envoi }}</a>{% endif %}{% if r.erreur %} {{ r.erreur }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="petit" style="margin: 12px 0 0"><a href="/envois?lot={{ lot }}">Journal de ce lot</a>. À faire dans Pennylane : relire chaque brouillon créé, puis le valider.</p>
+</div>
+{% endif %}
+
+<div class="tuiles chaine">
+  <a class="tuile {{ 'alerte' if retards else '' }}{{ ' choisie' if etape == 'indice' }}" href="{{ lien(etape='' if etape == 'indice' else 'indice') }}"><div class="libelle">1 · Indice attendu</div><div class="valeur">{{ compte.indice }}</div><div class="note">rien à faire avant la publication{% if retards %} · {{ retards }} date(s) déjà dépassée(s)</div>{% else %}</div>{% endif %}</a>
+  <a class="tuile {{ 'attention' if compte.courrier else 'bon' }}{{ ' choisie' if etape == 'courrier' }}" href="{{ lien(etape='' if etape == 'courrier' else 'courrier') }}"><div class="libelle">2 · Courriers à envoyer</div><div class="valeur">{{ compte.courrier }}</div><div class="note">indice publié ou gel décidé, locataire pas encore prévenu</div></a>
+  <a class="tuile {{ 'attention' if compte.creer else 'bon' }}{{ ' choisie' if etape == 'creer' }}" href="{{ lien(etape='' if etape == 'creer' else 'creer') }}"><div class="libelle">3 · À créer dans Pennylane</div><div class="valeur">{{ compte.creer }}</div><div class="note">{{ nb_prets }} brouillon(s) prêt(s) sur {{ nb_creations }} : abonnements et rappels</div></a>
+  <a class="tuile bon{{ ' choisie' if etape == 'faite' }}" href="{{ lien(etape='' if etape == 'faite' else 'faite') }}"><div class="libelle">Terminées</div><div class="valeur">{{ compte.faite }}</div><div class="note">locataire prévenu, abonnement suivant créé</div></a>
+</div>
+
+<form method="get" action="/reindexations" class="recherche">
+  {% if etape %}<input type="hidden" name="etape" value="{{ etape }}">{% endif %}
+  <label class="choix">Société
+    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+  <label class="choix">À venir sous
+    <select name="horizon" onchange="this.form.requestSubmit()">{% for h in (30, 60, 90, 180, 365) %}<option value="{{ h }}"{{ ' selected' if h == horizon }}>{{ h }} jours</option>{% endfor %}</select></label>
+  <button type="submit">Afficher</button>
+  <span class="espace"></span>
+  <span class="discret petit">{{ lignes | length }} ligne(s) sur {{ nb_total }}{% if etape or dossier %} · <a href="/reindexations">tout afficher</a>{% endif %}</span>
+</form>
+
+{% if etape == 'creer' %}<form method="post" action="/creations">{% elif etape == 'courrier' and nb_courriers %}<form method="post" action="/courriers">
+<input type="hidden" name="horizon" value="{{ horizon }}"><input type="hidden" name="dossier" value="{{ dossier }}">{% endif %}
+<div class="carte">
+  <h2>{% if etape == 'courrier' %}{{ nb_courriers }} courrier(s){% elif etape == 'creer' %}{{ nb_prets }} création(s) prête(s) sur {{ nb_creations }} proposée(s){% elif etape %}{{ ETAPES[etape] }}{% else %}Toutes les réindexations en cours{% endif %}</h2>
+  {% if lignes %}
+  <div class="defile"><table class="chaine">
+    <thead><tr>{% if etape == 'courrier' %}<th></th>{% endif %}<th>Révision</th><th>Bail</th><th class="num">Loyer annuel HT</th><th>1 · Indice</th><th>2 · Courrier au locataire</th><th>3 · Abonnement suivant</th><th>Rappel de loyer</th></tr></thead>
+    <tbody>
+    {% for l in lignes %}{% set b = l.bail %}{% set r = l.r %}
+    <tr>
+      {% if etape == 'courrier' %}<td>{% if l.courrier == 'a_envoyer' %}<input type="checkbox" name="revision" value="{{ b.id }}:{{ r.numero }}" checked aria-label="Dater ce courrier">{% endif %}</td>{% endif %}
+      <td>{% if l.date %}<span class="fort">{{ l.date | date_fr }}</span><div class="petit {{ 'negatif' if l.jours < 0 else 'discret' }}">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div>
+        {% else %}<span class="fort">Renouvellement</span><div class="petit discret">sans réindexation</div>{% endif %}</td>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit"><a href="/dossiers/{{ l.dossier.code }}">{{ l.dossier.nom }}</a></div></td>
+      <td class="num petit">{% if r and l.indice == 'gel' %}{{ r.avant | eur2 }}<div class="discret">inchangé</div>
+        {% elif r and r.apres is not none and l.indice == 'publie' %}{% if r.avant is not none %}<span class="discret">{{ r.avant | eur2 }} →</span> {% endif %}<span class="fort">{{ r.apres | eur2 }}</span>{% if r.variation is not none %}<div class="discret">{{ '%+.2f' | format(r.variation * 100) | replace('.', ',') }} %</div>{% endif %}
+        {% elif r and r.avant is not none %}{{ r.avant | eur2 }}<div class="discret">avant révision</div>{% else %}{{ b.loyer_attendu_annuel | eur2 }}{% endif %}</td>
+      <td class="petit">{% if l.indice == 'publie' %}<span class="pastille ok">Publié</span>{% elif l.indice == 'gel' %}<span class="pastille info">Gel décidé</span>{% elif l.indice == 'retard' %}<span class="pastille bloquant">En retard</span>{% elif l.indice == 'attendu' %}<span class="pastille neutre">Attendu</span>{% else %}<span class="discret">—</span>{% endif %}
+        {% if r %}<div class="discret">{{ r.indice | replace('-', ' ') }}</div>{% endif %}</td>
+      <td class="petit">{% if l.courrier == 'envoye' %}<span class="pastille ok">Envoyé</span><div class="discret">le {{ r.courrier_le | date_fr }}</div>
+        {% elif l.courrier == 'a_envoyer' %}<span class="pastille a_traiter">À envoyer</span><div><a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">voir le PDF</a></div>
+        {% elif l.courrier == 'non_date' %}<span class="discret">envoi non daté</span><div><a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">voir le PDF</a></div>
+        {% elif l.courrier == 'attente' %}<span class="discret">après l'indice</span>
+        {% elif l.date %}<span class="discret" title="Bail aux valeurs importées : la console n'en calcule pas les révisions et n'édite pas son courrier.">hors console</span>
+        {% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="petit">{% if l.ab %}{{ creation(l.ab, l) }}
+        {% elif l.abonnement == 'cree' %}<span class="pastille ok">Créé</span>{% if l.sit.suivant %}<div class="discret">n° {{ l.sit.suivant.id }}, au {{ l.sit.suivant.debut | date_fr }}</div>{% endif %}
+        {% elif l.abonnement == 'borner' %}<span class="pastille a_traiter">À borner</span><div class="discret">L'abonnement en cours dépasse la date de révision : l'arrêter dans Pennylane, puis actualiser.</div>
+        {% elif l.abonnement == 'attente' %}<span class="discret">après l'indice</span>
+        {% elif l.abonnement == 'plus_tard' %}<span class="discret">proposé à l'approche du terme{% if l.sit.courant and l.sit.courant.fin %} ({{ l.sit.courant.fin | date_fr }}){% endif %}</span>
+        {% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="petit">{% if l.ra %}{{ creation(l.ra, l) }}{% elif l.rappel == 'facture' %}<span class="pastille ok">Facturé</span>{% else %}<span class="discret">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% elif etape == 'courrier' %}<p class="discret" style="margin: 0">Aucun courrier à éditer sous {{ horizon }} jours{% if dossier %} pour cette société{% endif %}.</p>
+  {% elif etape == 'creer' %}<p class="discret" style="margin: 0">Rien à créer : aucun abonnement à renouveler, aucun rappel à facturer.</p>
+  {% else %}<p class="discret" style="margin: 0">Aucune réindexation{{ ' à cette étape' if etape }}{% if dossier %} pour cette société{% endif %}.</p>{% endif %}
+
+  {% if etape == 'courrier' and nb_courriers %}
+  <p class="actions"><a class="bouton" href="/courriers/lot.zip?horizon={{ horizon }}&amp;dossier={{ dossier }}">1. Télécharger les {{ nb_courriers }} courriers (ZIP)</a></p>
+  <div class="confirmation" style="margin-top: 14px">
+    <label>2. Une fois envoyés, dater les courriers cochés<input type="date" name="envoye_le" value="{{ aujourdhui.isoformat() }}" required style="width: 170px"></label>
+    <button type="submit">Dater comme envoyés</button>
+  </div>
+  <p class="discret petit" style="margin: 10px 0 0">Le ZIP contient un PDF par locataire, nommé avec le dossier, le bail et la date de révision. La console n'envoie rien : elle édite, et vous notez la date d'envoi. Décocher une ligne la laisse dans la liste.</p>
+  {% elif etape == 'creer' and lignes %}
+  <p class="discret petit" style="margin: 10px 0 0">Une création prête est cochée d'office, sauf si elle porte un avertissement : celle-là se coche à la main, après lecture. Une création bloquée ne peut pas être cochée ; son motif dit quoi faire dans Pennylane. Rien n'est modifié ni supprimé, tout naît en brouillon.</p>
+  {% elif not etape and lignes %}
+  <p class="discret petit" style="margin: 10px 0 0">Pour agir en lot, choisir une étape ci-dessus : les courriers s'éditent et se datent à l'étape 2, les brouillons Pennylane se créent à l'étape 3.</p>
+  {% endif %}
+</div>
+{% if etape == 'creer' and nb_prets %}
+<div class="carte">
+  <h2>Confirmation</h2>
+  <div class="confirmation">
+    <label><span>Pour confirmer, saisir le nombre de créations cochées<span id="compte" class="fort"></span></span>
+      <input type="text" name="confirmation" autocomplete="off" inputmode="numeric" required></label>
+    <button type="submit" class="principal">Créer les brouillons cochés</button>
+  </div>
+  <p class="discret petit" style="margin: 10px 0 0">Chaque création repasse seule tous ses contrôles au moment de l'envoi, sur un état de Pennylane relu à l'instant, et a sa ligne au journal. Le lot s'arrête à la première création que Pennylane ne confirme pas. Une création dont la situation a changé depuis l'affichage est écartée, les autres continuent.</p>
+</div>
+<script>
+(function () {
+  var cases = document.querySelectorAll('input[name="choix"]'), compte = document.getElementById('compte');
+  function maj() { var n = 0; cases.forEach(function (c) { if (c.checked) n++; }); compte.textContent = ' : ' + n; }
+  cases.forEach(function (c) { c.addEventListener('change', maj); }); maj();
+})();
+</script>
+{% endif %}
+{% if etape == 'creer' or (etape == 'courrier' and nb_courriers) %}</form>{% endif %}
+
+{% if societes %}
+<div class="carte">
+  <h2>Informer les bailleurs</h2>
+  <p class="petit" style="margin: 0">Situation des loyers à remettre au gérant, pour information (PDF) :
+    {% for code, nom in societes.items() %}<a href="/dossiers/{{ code }}/situation-loyers.pdf">{{ nom }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>
+</div>
+{% endif %}
+{% endblock %}

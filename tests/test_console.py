@@ -328,8 +328,23 @@ def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
     simulation.charger_demo(db.connecter(chemin), AUJ)
     c = client_connecte(creer_app(chemin, AUJ), chemin)
     accueil = c.get("/").text
-    for lien in ('href="/courriers"', 'href="/creations"', 'href="/envois"', 'href="/reglages"'):
-        assert lien in accueil
+    menu = accueil.split("</nav>")[0]
+    for lien in ('href="/reindexations"', 'href="/envois"', 'href="/reglages"'):
+        assert lien in menu
+    assert "/courriers" not in menu and "/creations" not in menu               # deux étapes de la page « Réindexations »
+    # la page « Réindexations » : une ligne par révision, les étapes en tuiles, l'action en lot à son étape
+    page = c.get("/reindexations").text
+    for texte in ("1 · Indice attendu", "2 · Courriers à envoyer", "3 · À créer dans Pennylane", "Terminées", "Informer les bailleurs"):
+        assert texte in page
+    assert 'name="choix"' not in page and "Renouvellement" in page             # état d'avancement : rien à cocher
+    attente = c.get("/reindexations?etape=indice").text
+    assert "Attendu</span>" in attente and "À créer</span>" not in attente and "après l'indice" in attente
+    creer = c.get("/reindexations?etape=creer&dossier=MOULIN").text
+    assert 'name="choix"' in creer and "Créer les brouillons cochés" in creer and "SCI des Halles" not in creer.split("<table")[1]
+    assert creer.index("À créer</span>") < creer.index("Bloqué</span>")          # ce qui peut partir d'abord
+    for ancienne, etape in (("/creations", "etape=creer"), ("/courriers?horizon=180", "etape=courrier")):
+        r = c.get(ancienne, follow_redirects=False)
+        assert r.status_code == 303 and etape in r.headers["location"]
     assert 'href="/indices"' not in accueil.split("</nav>")[0]                 # les indices sont rangés dans les réglages
     societe = c.get("/dossiers/MOULIN").text
     assert '<nav class="onglets">' in societe and "/dossiers/MOULIN/clients" in societe and "Loyers facturés" not in societe

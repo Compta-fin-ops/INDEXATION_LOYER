@@ -161,3 +161,12 @@ nav.onglets a.actif { background: var(--carte); border-color: var(--trait); colo
 ol.etapes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 ol.etapes li { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 9px 12px; border: 1px solid var(--trait); border-radius: 8px; background: var(--fond); }
 ol.etapes li .bouton { white-space: nowrap; }
+
+/* Réindexations : la chaîne des étapes */
+.tuiles.chaine { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .tuiles.chaine { grid-template-columns: repeat(2, 1fr); } }
+table.chaine td { vertical-align: top; }
+table.chaine td:nth-child(n+4) { min-width: 130px; }
+table.chaine label.case { display: inline-flex; gap: 6px; align-items: center; }
+table.chaine td:nth-child(2) { min-width: 170px; }
+table.chaine .motif { color: var(--rouge); margin-top: 2px; }

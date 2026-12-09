@@ -12,8 +12,7 @@
   <a class="marque" href="/">Console des loyers{% if environnement == 'test' %} <span class="pastille test">TEST</span>{% endif %}</a>
   {% if utilisateur %}<nav>
     <a href="/" class="{{ 'actif' if page == 'baux' }}">Baux</a>
-    <a href="/courriers" class="{{ 'actif' if page == 'courriers' }}">Courriers en lot</a>
-    <a href="/creations" class="{{ 'actif' if page == 'creations' }}">Créations en lot</a>
+    <a href="/reindexations" class="{{ 'actif' if page == 'reindexations' }}">Réindexations</a>
     <a href="/envois" class="{{ 'actif' if page == 'envois' }}">Journal</a>
     <a href="/reglages" class="{{ 'actif' if page in ('reglages', 'indices', 'utilisateurs', 'import') }}">Réglages</a>
   </nav>

@@ -977,12 +977,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return [l for l in pilotage(analyses(dossier or None), horizon)
                 if l["etat"] == "a_faire" and not l["courrier_le"] and l["numero"] is not None]
 
-    @app.get("/courriers", response_class=HTMLResponse)
-    def courriers_lot(request: Request, horizon: int = 90, dossier: str = "", message: str = ""):
-        horizon = min(max(horizon, 30), 730)
-        return gabarits.TemplateResponse(request, "courriers.html", contexte(
-            request, page="courriers", lignes=courriers_a_editer(horizon, dossier), horizon=horizon, dossier=dossier, message=message,
-            noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers ORDER BY nom")}))
+    @app.get("/courriers")
+    def courriers_lot(horizon: int = 90, dossier: str = "", message: str = ""):
+        """Ancienne adresse des courriers en lot : c'est maintenant une étape de la page des réindexations."""
+        return RedirectResponse("/reindexations?" + urllib.parse.urlencode(
+            {k: v for k, v in (("etape", "courrier"), ("dossier", dossier), ("horizon", horizon), ("message", message)) if v}), status_code=303)
 
     @app.get("/courriers/lot.zip")
     def courriers_lot_zip(horizon: int = 90, dossier: str = ""):
@@ -1005,7 +1004,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         form = await request.form()
         erreurs: list[str] = []
         envoye_le = referentiel._date(str(form.get("envoye_le") or ""), "date_effet", erreurs)
-        retour = "/courriers?" + urllib.parse.urlencode({"horizon": form.get("horizon") or 90, "dossier": form.get("dossier") or ""})
+        retour = "/reindexations?" + urllib.parse.urlencode({"etape": "courrier", "horizon": form.get("horizon") or 90, "dossier": form.get("dossier") or ""})
         if erreurs or not envoye_le:
             return RedirectResponse(retour + "&" + urllib.parse.urlencode({"message": "Date d'envoi illisible : rien n'a été modifié."}), status_code=303)
         n = 0
@@ -1348,11 +1347,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return RedirectResponse(f"/envois/{r['envoi']}", status_code=303)
 
     # ------------------------------------------------ créations en lot
-    def candidats() -> list[dict]:
+    def candidats(an: list[dict] | None = None) -> list[dict]:
         """Tout ce que la console propose de créer, tous dossiers confondus : abonnements de la période suivante
         et factures de rappel. Chaque ligne porte ses contrôles ; seules les lignes sans contrôle bloquant sont cochables."""
         lignes = []
-        for a in analyses():
+        for a in (analyses() if an is None else an):
             code = a["dossier"]["code"]
             for sit in a["situations"]:
                 propositions = []
@@ -1373,18 +1372,132 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     lignes.append({"cle": f"{sit.bail['id']}:{nature}:{ecriture.empreinte(prop['corps'])}", "nature": nature,
                                    "dossier": a["dossier"], "bail": sit.bail, "montant": montant, "periode": periode,
                                    "pret": not bloquants, "bloquants": bloquants, "simule": sans_appel(code),
+                                   "revision": prop.get("date_revision"), "debut": prop.get("debut"),
                                    "avertissements": [c for c in controles if not c.bloquant and not c.ok]})
         return lignes
 
-    def page_creations(request: Request, erreur: str = "", statut: int = 200, resultats: list[dict] | None = None, lot: str = ""):
-        lignes = candidats()
-        return gabarits.TemplateResponse(request, "creations.html", contexte(
-            request, page="creations", lignes=lignes, erreur=erreur, resultats=resultats, lot=lot,
-            nb_prets=sum(1 for l in lignes if l["pret"])), status_code=statut)
+    # ------------------------------------------- réindexations : la chaîne, étape par étape
+    ETAPES = {"indice": "Indice attendu", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "faite": "Terminées"}
 
-    @app.get("/creations", response_class=HTMLResponse)
-    def creations(request: Request):
-        return page_creations(request)
+    def chaine(horizon: int = 90, dossier: str = "") -> list[dict]:
+        """Une ligne par réindexation, toutes sociétés : où elle en est, de l'indice à l'abonnement Pennylane.
+
+        Réunit ce que la console sait déjà : les révisions à piloter (en retard d'indice, ou à venir dans l'horizon)
+        et tout ce qu'elle propose de créer (abonnement de la période suivante, facture de rappel), quelle qu'en
+        soit la date. Une création qui ne répercute aucune révision a sa ligne, sans date de révision."""
+        an = analyses(dossier or None)
+        sits = {x.bail["id"]: (a, x) for a in an for x in a["situations"]}
+        lignes: dict[tuple, dict] = {}
+
+        def revision_du(sit, d: date) -> dict:
+            """Ce que la console sait de la révision du `d` : détail du calcul si le bail est calculé, valeurs importées sinon."""
+            b = sit.bail
+            r = {"date": d, "numero": None, "indice": b.get("indice") or "", "publie": True, "gel": False,
+                 "avant": b.get("loyer_precedent_annuel"), "apres": b.get("loyer_attendu_annuel"), "variation": None, "courrier_le": None}
+            if b.get("calcule") and b.get("date_effet"):
+                _, revs, dec = revisions(b)
+                l = next((x for x in revs if x.echeance.date_revision == d), None)
+                if l is not None:
+                    r.update(numero=l.echeance.numero, indice=f"{b['indice']} {l.echeance.trimestre_reference}",
+                             publie=l.indice_reference is not None, gel=est_gel(l.decision), avant=l.loyer_precedent,
+                             apres=l.loyer_retenu, variation=l.variation_pct,
+                             courrier_le=dec.get(l.echeance.numero, {}).get("courrier_le"))
+            return r
+
+        def poser(bail_id: int, r: dict | None, pilote: dict | None = None) -> dict:
+            a, sit = sits[bail_id]
+            d = r["date"] if r else None
+            jours = (d - jour()).days if d else None
+            indice = "sans" if r is None else "gel" if r["gel"] else "publie" if r["publie"] else "retard" if jours < 0 else "attendu"
+            en_attente = indice in ("attendu", "retard")
+            if r is None or r["numero"] is None:
+                courrier = "sans"
+            elif r["courrier_le"]:
+                courrier = "envoye"
+            elif en_attente:
+                courrier = "attente"
+            else:                                        # même liste que le ZIP : les révisions à préparer, pas le passé
+                courrier = "a_envoyer" if pilote and pilote["etat"] == "a_faire" else "non_date"
+            if pilote is None:
+                abonnement = "sans"
+            elif pilote["abonnement_pret"]:
+                abonnement = "cree"
+            elif en_attente:
+                abonnement = "attente"
+            elif r["gel"]:
+                abonnement = "sans"
+            else:
+                abonnement = "borner" if any(e.type == "NON_BORNE" for e in sit.ecarts) else "plus_tard"
+            l = {"bail": sit.bail, "dossier": a["dossier"], "sit": sit, "date": d, "jours": jours, "r": r, "indice": indice,
+                 "courrier": courrier, "abonnement": abonnement, "ab": None, "rappel": "sans", "ra": None}
+            lignes[(bail_id, d)] = l
+            return l
+
+        for p in pilotage(an, horizon):
+            poser(p["bail"]["id"], p, p)
+        for c in candidats(an):
+            bail_id = c["bail"]["id"]
+            sit = sits[bail_id][1]
+            d = rp._d(c["revision"])
+            if d is None and sit.rappel:                 # révision échue non répercutée : même ligne que son rappel
+                d = rp._d(sit.bail.get("date_derniere_revision"))
+            l = lignes.get((bail_id, d)) or poser(bail_id, revision_du(sit, d) if d else None)
+            etat = "pret" if c["pret"] else "bloque"
+            if c["nature"] == "facture":
+                l["rappel"], l["ra"] = etat, c
+            elif l["indice"] in ("attendu", "retard"):
+                l["abonnement"] = "attente"              # rien à créer tant que le loyer révisé n'est pas connu
+            else:
+                l["abonnement"], l["ab"] = etat, c
+        for l in lignes.values():
+            sit = l["sit"]
+            if l["rappel"] == "sans" and sit.rappel_facture is not None and l["date"] == rp._d(sit.bail.get("date_derniere_revision")):
+                l["rappel"] = "facture"
+            l["etapes"] = {e for e, vrai in (("indice", l["indice"] in ("attendu", "retard")), ("courrier", l["courrier"] == "a_envoyer"),
+                                             ("creer", l["abonnement"] in ("pret", "bloque", "borner") or l["rappel"] in ("pret", "bloque"))) if vrai}
+            if not l["etapes"] and l["abonnement"] in ("cree", "sans"):
+                l["etapes"] = {"faite"}
+            l["creations"] = [c for c in (l["ab"], l["ra"]) if c]
+        return sorted(lignes.values(), key=lambda l: (l["date"] or rp._d(l["creations"][0]["debut"][-10:]) or jour(),
+                                                      l["dossier"]["nom"], l["bail"]["code"]))
+
+    def page_reindexations(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = "", erreur: str = "",
+                           statut: int = 200, resultats: list[dict] | None = None, lot: str = ""):
+        horizon = min(max(horizon, 30), 730)
+        etape = etape if etape in ETAPES else ""
+        toutes = chaine(horizon, dossier)
+        lignes = [l for l in toutes if not etape or etape in l["etapes"]]
+        creations = [c for l in toutes for c in l["creations"]]
+        if etape == "creer":                             # ce qui peut partir d'abord, ce qui est bloqué ensuite
+            lignes.sort(key=lambda l: not any(c["pret"] for c in l["creations"]))
+        params = {k: v for k, v in (("etape", etape), ("dossier", dossier), ("horizon", horizon if horizon != 90 else "")) if v}
+
+        def lien(**changes) -> str:
+            q = {k: v for k, v in {**params, **changes}.items() if v}
+            return "/reindexations" + ("?" + urllib.parse.urlencode(q) if q else "")
+
+        societes = {}
+        for l in lignes:
+            societes.setdefault(l["dossier"]["code"], l["dossier"]["nom"])
+        return gabarits.TemplateResponse(request, "reindexations.html", contexte(
+            request, page="reindexations", lignes=lignes, etape=etape, ETAPES=ETAPES, dossier=dossier, horizon=horizon,
+            message=message, erreur=erreur, resultats=resultats, lot=lot, lien=lien, societes=societes,
+            compte={e: sum(1 for l in toutes if e in l["etapes"]) for e in ETAPES},
+            retards=sum(1 for l in toutes if l["indice"] == "retard"), nb_total=len(toutes),
+            nb_creations=len(creations), nb_prets=sum(1 for c in creations if c["pret"]),
+            nb_courriers=sum(1 for l in lignes if l["courrier"] == "a_envoyer"),
+            noms={r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers ORDER BY nom")}), status_code=statut)
+
+    @app.get("/reindexations", response_class=HTMLResponse)
+    def reindexations(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
+        return page_reindexations(request, etape, dossier, horizon, message)
+
+    def page_creations(request: Request, erreur: str = "", statut: int = 200, resultats: list[dict] | None = None, lot: str = ""):
+        return page_reindexations(request, "creer", erreur=erreur, statut=statut, resultats=resultats, lot=lot)
+
+    @app.get("/creations")
+    def creations():
+        return RedirectResponse("/reindexations?etape=creer", status_code=303)
 
     @app.post("/creations")
     async def creations_lancer(request: Request):

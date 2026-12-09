@@ -13,7 +13,7 @@ Règle de construction : ne rien faire qui puisse mettre des données en danger.
     reconnu comme tel par la console, puis déclaré par un administrateur. Toute autre création y est simulée.
   - Un envoi n'a lieu que si TOUS les contrôles bloquants passent, sur des données relues à l'instant.
   - Chaque tentative est journalisée avant l'appel, avec le corps exact et son empreinte.
-  - Une création à la fois, ou plusieurs confirmées ensemble (page « Créations en lot ») : dans les deux cas
+  - Une création à la fois, ou plusieurs confirmées ensemble (page « Réindexations », étape 3) : dans les deux cas
     chaque création repasse seule tous ses contrôles, sur des données relues, et a sa ligne au journal.
     Un lot s'arrête à la première création que Pennylane ne confirme pas.
   - Ce que Pennylane renvoie est comparé à ce qui a été envoyé : un montant différent est signalé au journal.
