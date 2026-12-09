@@ -127,13 +127,13 @@ def lire_identite(corps) -> dict:
     """Ce qui compte dans la réponse de GET /me (schéma constaté le 09/12/2026 sur un environnement de test) :
     {"user": {...}, "company": {"id", "name", "reg_no", ...}, "scopes": [...]}.
 
-    `sandbox` : la société porte la marque d'un environnement de test Pennylane, soit une immatriculation
-    « sandbox-<id> », soit un nom commençant par « Sandbox ». Seuls les champs de la société sont lus."""
+    `sandbox` : la société porte la marque d'un environnement de test Pennylane, une immatriculation
+    « sandbox-<id> ». Le nom ne compte pas : une société réelle peut s'appeler « Sandbox… »."""
     societe = corps.get("company") if isinstance(corps, dict) and isinstance(corps.get("company"), dict) else {}
     nom, immat = str(societe.get("name") or ""), str(societe.get("reg_no") or "")
     droits = corps.get("scopes") if isinstance(corps, dict) and isinstance(corps.get("scopes"), list) else []
     return {"societe_id": societe.get("id"), "societe": nom, "immatriculation": immat, "droits": [str(x) for x in droits],
-            "sandbox": immat.lower().startswith("sandbox-") or nom.lower().startswith("sandbox")}
+            "sandbox": immat.lower().startswith("sandbox-")}
 
 
 def marques_sandbox(corps, chemin: str = "") -> list[str]:

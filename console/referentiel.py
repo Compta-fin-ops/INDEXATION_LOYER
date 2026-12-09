@@ -11,6 +11,7 @@ renouvellement qui refixe le loyer se traite en créant un nouveau bail.
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from contextvars import ContextVar
 from datetime import date, datetime
@@ -245,8 +246,8 @@ def valider(champs: dict[str, str]) -> tuple[dict, list[str]]:
     for nom in ("code", "local", "locataire"):
         if not v[nom]:
             e.append(f"{LIBELLES[nom]} : champ obligatoire.")
-    if v["code"] and not all(c.isalnum() or c in "-_" for c in v["code"]):
-        e.append("Code du bail : lettres, chiffres, tiret et souligné seulement.")
+    if v["code"] and not re.fullmatch(r"[A-Za-z0-9_-]+", v["code"]):
+        e.append("Code du bail : lettres sans accent, chiffres, tiret et souligné seulement.")
     for nom, permis in (("type_bail", TYPES_BAIL), ("periodicite", tuple(PERIODICITES_FACTURATION)),
                         ("indice", INDICES), ("methode", METHODES)):
         v[nom] = t(nom) or permis[0]

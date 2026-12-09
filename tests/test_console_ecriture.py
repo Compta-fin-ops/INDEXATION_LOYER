@@ -68,8 +68,11 @@ def test_refus_si_deja_envoye_ou_issue_incertaine():
     avant = {"code": "D", "variable_jeton": "V", "derniere_synchro": "2026-11-20T09:00:00"}
     apres = {"code": "D", "variable_jeton": "V", "derniere_synchro": "2026-11-20T11:00:00"}
     assert "Aucun envoi antérieur pour ce bail et cette période" in _echecs(_controles(_bail_connu(), [_abo()], [incertain], dossier=avant)[0])
-    # une relecture de Pennylane postérieure à la tentative lève le blocage : l'état réel fait foi
-    assert "Aucun envoi antérieur pour ce bail et cette période" not in _echecs(_controles(_bail_connu(), [_abo()], [incertain], dossier=apres)[0])
+    # une relecture de Pennylane ne lève pas le blocage : sa liste peut être en retard sur une création en cours
+    assert "Aucun envoi antérieur pour ce bail et cette période" in _echecs(_controles(_bail_connu(), [_abo()], [incertain], dossier=apres)[0])
+    # seul l'acquittement par un administrateur le lève
+    acquitte = {**incertain, "acquitte": "2026-11-20T11:30:00 · admin"}
+    assert "Aucun envoi antérieur pour ce bail et cette période" not in _echecs(_controles(_bail_connu(), [_abo()], [acquitte], dossier=apres)[0])
 
 
 def test_mode_reel_verrouille_par_defaut(monkeypatch):

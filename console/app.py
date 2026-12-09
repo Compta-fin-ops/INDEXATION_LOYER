@@ -15,6 +15,7 @@ import json
 import re
 import sqlite3
 import tempfile
+import unicodedata
 import urllib.parse
 import zipfile
 from datetime import date, datetime, timedelta
@@ -64,11 +65,19 @@ LIBRES = ("/connexion",)                     # seules pages servies sans session
 RE_VARIABLE_JETON = re.compile(r"^PENNYLANE_TOKEN_[A-Z0-9_]+$")
 
 
+TAILLE_REQUETE_MAX = 30 * 1024 * 1024       # une pièce jointe pèse 25 Mo au plus
+DELAI_CORPS = 30                             # secondes laissées à un formulaire pour arriver en entier
+ENTETES = {"X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
+           "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                                      "img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}
+
+
 def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None = None,
-              chemin_indices: Path | None = None, stockage: Path | None = None) -> FastAPI:
+              chemin_indices: Path | None = None, stockage: Path | None = None, hotes: set[str] | None = None) -> FastAPI:
+    """`hotes` : noms sous lesquels la console accepte d'être appelée (en-tête Host). Aucun : pas de contrôle (tests)."""
     stockage = Path(stockage) if stockage else (
         db.RACINE / "data" / "pieces" if str(chemin_db) == ":memory:" else Path(chemin_db).parent / "pieces")
-    app = FastAPI(title="Console des loyers", version=__version__, docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title="Console des loyers", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=ICI / "static"), name="static")
     gabarits = Jinja2Templates(directory=ICI / "templates")
     gabarits.env.filters.update(eur=_eur, eur2=lambda x: _eur(x, 2), date_fr=_date_fr,
@@ -81,8 +90,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
-        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation")) and methode == "POST"):
-            return "administrateur"                      # comptes, jetons Pennylane, mode de finalisation des factures
+        if chemin.startswith("/utilisateurs") or (chemin.endswith(("/jeton", "/sandbox", "/mode-finalisation", "/acquitter")) and methode == "POST"):
+            return "administrateur"                      # comptes, jetons Pennylane, mode de finalisation, envoi incertain acquitté
         if methode in ("GET", "HEAD", "OPTIONS") or chemin in ("/compte", "/deconnexion"):
             return "lecture"
         if chemin.endswith(("/abonnement", "/rappel")) or chemin == "/creations":     # création dans Pennylane
@@ -96,11 +105,28 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.middleware("http")
     async def garde(request: Request, suite):
+        reponse = await filtrer(request, suite)
+        for nom, valeur in ENTETES.items():              # sur toutes les réponses, refus compris
+            reponse.headers.setdefault(nom, valeur)
+        if not request.url.path.startswith("/static/"):
+            reponse.headers.setdefault("Cache-Control", "no-store")
+        return reponse
+
+    async def filtrer(request: Request, suite):
         chemin, lecture = request.url.path, request.method in ("GET", "HEAD", "OPTIONS")
+        if hotes is not None and (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower() not in hotes:
+            return PlainTextResponse("Requête refusée : nom d'hôte inconnu de la console.", status_code=400)
         if chemin.startswith("/static/"):
             return await suite(request)
         if not lecture and not meme_origine(request):
             return PlainTextResponse("Requête refusée : elle ne vient pas de la console.", status_code=403)
+        if not lecture:                                  # corps borné, et arrivé en entier avant de bloquer la console pour lui
+            try:
+                taille = int(request.headers.get("content-length") or 0)
+            except ValueError:
+                taille = -1
+            if taille < 0 or taille > TAILLE_REQUETE_MAX or "chunked" in (request.headers.get("transfer-encoding") or "").lower():
+                return PlainTextResponse("Requête refusée : trop volumineuse ou de taille inconnue.", status_code=413)
         u = comptes.session(cx, request.cookies.get(TEMOIN))
         request.state.utilisateur = u
         if chemin not in LIBRES:
@@ -114,17 +140,18 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             requis = role_requis(request.method, chemin)
             if not comptes.peut(u["role"], requis):
                 return gabarits.TemplateResponse(request, "refus.html", contexte(request, page="", requis=requis), status_code=403)
+        if not lecture:
+            try:
+                await asyncio.wait_for(request.body(), DELAI_CORPS)
+            except asyncio.TimeoutError:
+                return PlainTextResponse("Requête incomplète : le formulaire n'est pas arrivé en entier.", status_code=408)
         jeton_auteur = referentiel.auteur_courant.set(u["identifiant"] if u else "")
         verrou = verrous.setdefault(asyncio.get_running_loop(), asyncio.Lock())
         try:
             async with verrou:                           # une requête à la fois sur la base : pas d'écritures entremêlées
-                reponse = await suite(request)
+                return await suite(request)
         finally:
             referentiel.auteur_courant.reset(jeton_auteur)
-        reponse.headers.setdefault("Cache-Control", "no-store")
-        reponse.headers.setdefault("X-Frame-Options", "DENY")
-        reponse.headers.setdefault("Referrer-Policy", "same-origin")
-        return reponse
 
     def analyses(code: str | None = None) -> list[dict]:
         return [rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], jour(), liens=x["liens"])
@@ -173,6 +200,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if se["societe_id"] != sl["societe_id"]:
             return (f"le jeton d'écriture ouvre la société n° {se['societe_id']}, le jeton de lecture la société n° {sl['societe_id']} : "
                     "ils doivent viser le même dossier Pennylane")
+        attendue = cx.execute("SELECT societe_pennylane AS s FROM dossiers WHERE code=?", (code,)).fetchone()
+        if attendue and attendue["s"] and attendue["s"] != se["societe_id"]:
+            return (f"les jetons ouvrent la société Pennylane n° {se['societe_id']}, alors que ce dossier a été rattaché à la société "
+                    f"n° {attendue['s']} au dépôt de son jeton d'écriture : un administrateur doit redéposer le jeton d'écriture")
         if ENV == "test" and not se.get("sandbox"):
             return "depuis une base de test, la console n'écrit que dans un environnement de test Pennylane, et cette société n'en est pas un"
         verifications[cle] = datetime.now()
@@ -308,7 +339,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         cible = cx.execute("SELECT * FROM utilisateurs WHERE id=?", (utilisateur_id,)).fetchone()
         if cible is None:
             raise HTTPException(404, "Compte inconnu")
-        role, actif = c.get("role", cible["role"]), 1 if c.get("actif", "1") == "1" else 0
+        role, actif = c.get("role", cible["role"]), 1 if c.get("actif", str(cible["actif"])) == "1" else 0
         if role not in comptes.ROLES:
             return page_utilisateurs(request, erreur="Rôle inconnu.", statut=400)
         perd_admin = cible["role"] == "administrateur" and cible["actif"] and (role != "administrateur" or not actif)
@@ -607,6 +638,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             erreurs.append("Jeton Pennylane : saisir le NOM de la variable d'environnement, de la forme "
                            "PENNYLANE_TOKEN_CODE. Le jeton lui-même ne se saisit jamais dans la console.")
             d["variable_jeton"] = ""                      # ne jamais réafficher ce qui pourrait être un jeton
+        elif d["variable_jeton"].endswith("_ECRITURE"):
+            erreurs.append("Jeton Pennylane : un nom finissant par _ECRITURE est réservé au jeton d'écriture.")
+        elif d["variable_jeton"] and cx.execute("SELECT 1 FROM dossiers WHERE variable_jeton=? AND code<>?",
+                                                (d["variable_jeton"], d["code"])).fetchone():
+            erreurs.append("Jeton Pennylane : ce nom est déjà celui d'une autre société. Chaque société a son propre jeton.")
         if creation and d["code"] and cx.execute("SELECT 1 FROM dossiers WHERE code=?", (d["code"],)).fetchone():
             erreurs.append(f"Code du dossier : {d['code']} existe déjà.")
         return d, erreurs
@@ -617,7 +653,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.post("/dossiers")
     async def dossier_creer(request: Request):
-        d, erreurs = valider_dossier(await formulaire(request), True)
+        champs = await formulaire(request)
+        if request.state.utilisateur["role"] != "administrateur":
+            champs = {**champs, "variable_jeton": ""}    # le nom du jeton désigne le dossier Pennylane : réservé à l'administrateur
+        d, erreurs = valider_dossier(champs, True)
         if erreurs:
             return page_dossier_form(request, d, erreurs, True, 400)
         cx.execute("""INSERT INTO dossiers (code, nom, siren, variable_jeton, source_referentiel, forme, adresse, signataire,
@@ -640,12 +679,19 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         avant = cx.execute("SELECT * FROM dossiers WHERE code=?", (code,)).fetchone()
         if avant is None:
             raise HTTPException(404, "Dossier inconnu")
-        d, erreurs = valider_dossier({**await formulaire(request), "code": code}, False)
+        champs = {**await formulaire(request), "code": code}
+        if request.state.utilisateur["role"] != "administrateur":
+            champs["variable_jeton"] = avant["variable_jeton"] or ""     # réservé à l'administrateur : valeur en place conservée
+        d, erreurs = valider_dossier(champs, False)
         if erreurs:
             return page_dossier_form(request, {**d, "code": code}, erreurs, False, 400)
         colonnes = ("nom", "siren", "forme", "adresse", "signataire", "qualite_signataire", "ville_signature", "variable_jeton")
         changes = [c for c in colonnes if (avant[c] or "") != d[c]]
         cx.execute(f"UPDATE dossiers SET {', '.join(f'{c}=?' for c in colonnes)} WHERE code=?", [*(d[c] for c in colonnes), code])
+        if "variable_jeton" in changes:                  # autre jeton, donc peut-être autre société : à rattacher de nouveau
+            cx.execute("UPDATE dossiers SET societe_pennylane=NULL WHERE code=?", (code,))
+            verifications.clear()
+            referentiel.tracer(cx, "Nom du jeton Pennylane modifié", f"« {avant['variable_jeton'] or ''} » → « {d['variable_jeton']} »", code)
         if changes:
             referentiel.tracer(cx, "Dossier modifié", "Champs : " + ", ".join(changes), code)
         cx.commit()
@@ -749,6 +795,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 cx.commit()
                 return page_pennylane(request, d, lecture, erreur=f"Jeton d'écriture refusé et retiré du coffre : {motif}.", statut=400,
                                       bilan_ecriture=ecrit)
+            cx.execute("UPDATE dossiers SET societe_pennylane=? WHERE code=?", (se["societe_id"], code))
             referentiel.tracer(cx, "Jeton Pennylane enregistré", f"{nature} · {cible} · société n° {se['societe_id']} · droits : "
                                + ", ".join(sorted(droits)), code)
             cx.commit()
@@ -980,7 +1027,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         with tempfile.TemporaryDirectory() as tmp:
             contenu = courriers.generer_un(societe, bail_m, l, Path(tmp) / "courrier.pdf", aujourdhui=jour()).read_bytes()
         nature = "gel" if est_gel(l.decision) else "attente" if l.loyer_retenu is None else "revision"
-        locataire = "".join(c if c.isalnum() else "_" for c in b["locataire"]).strip("_")[:30]
+        sans_accent = unicodedata.normalize("NFKD", b["locataire"]).encode("ascii", "ignore").decode("ascii")
+        locataire = re.sub(r"[^A-Za-z0-9]+", "_", sans_accent).strip("_")[:30] or "locataire"
         return f"{b['dossier']}_{b['code']}_{locataire}_{l.echeance.date_revision:%Y-%m-%d}_{nature}.pdf", contenu, l
 
     @app.get("/baux/{bail_id}/revisions/{numero}/courrier.pdf")
@@ -1600,6 +1648,21 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             mode = None
         return gabarits.TemplateResponse(request, "envoi.html", contexte(
             request, page="envois", e=dict(e), nom=nom["nom"] if nom else e["dossier"], mode=mode))
+
+    @app.post("/envois/{envoi_id}/acquitter")
+    async def envoi_acquitter(request: Request, envoi_id: int):
+        """Lève le blocage qu'un envoi sans réponse fait peser sur son bail. Réservé à un administrateur, qui atteste
+        avoir vérifié dans Pennylane que rien n'a été créé, ou que ce qui l'a été a été traité."""
+        e = cx.execute("SELECT * FROM envois WHERE id=?", (envoi_id,)).fetchone()
+        if e is None:
+            raise HTTPException(404, "Envoi inconnu")
+        champs = await formulaire(request)
+        if e["etat"] in ("en cours", "incertain") and not e["acquitte"] and champs.get("verifie") == "oui":
+            cx.execute("UPDATE envois SET acquitte=? WHERE id=?",
+                       (f"{datetime.now().isoformat(timespec='seconds')} · {request.state.utilisateur['identifiant']}", envoi_id))
+            referentiel.tracer(cx, "Envoi incertain acquitté", f"envoi n° {envoi_id} · clé {e['cle']}", e["dossier"], e["bail_id"])
+            cx.commit()
+        return RedirectResponse(f"/envois/{envoi_id}", status_code=303)
 
     @app.post("/actions/synchroniser")
     def synchroniser(request: Request):

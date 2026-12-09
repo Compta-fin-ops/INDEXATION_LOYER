@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from xml.sax.saxutils import escape
 from datetime import date, timedelta
 
 from reportlab.lib import colors
@@ -11,6 +12,11 @@ from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from indexation_loyer.baux import est_gel
+
+
+def _xml(texte) -> str:
+    """Texte saisi ou lu dans Pennylane vers le balisage des paragraphes : rien n'y est interprété."""
+    return escape(str(texte or ""))
 
 
 def _eur(x) -> str:
@@ -72,7 +78,7 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
                             ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
     el += [Paragraph(f"Révisions de loyer de l'année {annee}", titre),
-           Paragraph(f"<b>{societe['nom']}</b>" + (f" · SIREN {societe['siren']}" if societe.get("siren") else "")
+           Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + f" · état établi le {aujourdhui:%d/%m/%Y}", base), Spacer(1, 5 * mm)]
     entete = ["Bail", "Locataire et local", "Révision", "Indice de référence", "Indice précédent", "Coefficient",
               "Loyer annuel HT avant", "Loyer annuel HT après", "Variation", "Suite donnée"]
@@ -80,12 +86,12 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
     total_debut = total_fin = 0.0
     for x in lignes:
         b, l = x["bail"], x["l"]
-        suite = x["nature"] + (f"<br/><font color='grey'>{x['commentaire']}</font>" if x["commentaire"] else "") + (
+        suite = x["nature"] + (f"<br/><font color='grey'>{_xml(x['commentaire'])}</font>" if x["commentaire"] else "") + (
             f"<br/><font color='grey'>courrier du {date.fromisoformat(x['courrier_le']):%d/%m/%Y}</font>" if x["courrier_le"] else "")
         apres = None if l is None else (l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu)
         corps.append([
-            Paragraph(f"<b>{b['code']}</b>", base),
-            Paragraph(f"{b.get('locataire') or ''}<br/><font color='grey'>{b.get('local') or ''}</font>", base),
+            Paragraph(f"<b>{_xml(b['code'])}</b>", base),
+            Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='grey'>{_xml(b.get('local'))}</font>", base),
             Paragraph(f"{l.echeance.date_revision:%d/%m/%Y}" if l else "—", base),
             Paragraph(f"{b.get('indice')} {l.echeance.trimestre_reference}<br/>{_nb(l.indice_reference)}" if l else "—", base),
             Paragraph(f"{l.trimestre_precedent_effectif}<br/>{_nb(l.indice_precedent)}" if l else "—", base),
@@ -182,8 +188,8 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
         ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#BFBFBF")),
         ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)])
     en = lambda titres: [Paragraph(f"<b>{t}</b>", base) for t in titres]
-    bail = lambda b: [Paragraph(f"<b>{b['code']}</b>", base),
-                      Paragraph(f"{b.get('locataire') or ''}<br/><font color='grey'>{b.get('local') or ''}</font>", base)]
+    bail = lambda b: [Paragraph(f"<b>{_xml(b['code'])}</b>", base),
+                      Paragraph(f"{_xml(b.get('locataire'))}<br/><font color='grey'>{_xml(b.get('local'))}</font>", base)]
     pct = lambda v: "—" if v is None else f"{v * 100:+.2f} %".replace(".", ",")
     tri = lambda t: (t or "").replace("-", " ")
     indice = lambda l: (f"{l['indice']} {tri(l['trimestre'])} : {_nb(l['valeur'])}<br/>"
@@ -216,7 +222,7 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
                             ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
     el += [Paragraph(f"Situation des loyers au {aujourdhui:%d/%m/%Y}", titre),
-           Paragraph(f"<b>{societe['nom']}</b>" + (f" · SIREN {societe['siren']}" if societe.get("siren") else "")
+           Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + " · loyers annuels hors taxes et hors charges · document d'information", base)]
 
     el.append(Paragraph(f"1. Loyers réindexés au cours des douze derniers mois : {len(groupes['revises'])}", section))
@@ -299,7 +305,7 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
     droite = ParagraphStyle("d", parent=base, alignment=2)
     titre = ParagraphStyle("t", parent=base, fontName="Helvetica-Bold", fontSize=12, leading=15, spaceBefore=4, spaceAfter=8)
     total_du = round(sum(l["reste"] for l in lignes), 2)
-    nl = lambda t: (t or "").replace("\n", "<br/>")
+    nl = lambda t: _xml(t).replace("\n", "<br/>")
     tampon = io.BytesIO()
     doc = SimpleDocTemplate(tampon, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
                             title=f"Relevé – {bail.get('locataire', '')}", author=societe["nom"])
@@ -307,13 +313,13 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
                             ParagraphStyle("f", parent=base, textColor=colors.red, fontName="Helvetica-Bold", alignment=1)))
-    el += [Paragraph(f"<b>{societe['nom']}</b>" + (f"<br/>{nl(societe.get('adresse'))}" if societe.get("adresse") else ""), base),
+    el += [Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f"<br/>{nl(societe.get('adresse'))}" if societe.get("adresse") else ""), base),
            Spacer(1, 6 * mm),
-           Paragraph(f"<b>{bail.get('locataire', '')}</b>" + (f"<br/>{nl(bail.get('adresse_locataire'))}" if bail.get("adresse_locataire") else ""), droite),
+           Paragraph(f"<b>{_xml(bail.get('locataire'))}</b>" + (f"<br/>{nl(bail.get('adresse_locataire'))}" if bail.get("adresse_locataire") else ""), droite),
            Spacer(1, 4 * mm),
-           Paragraph(f"{societe.get('ville_signature') + ', ' if societe.get('ville_signature') else ''}le {aujourdhui:%d/%m/%Y}", droite)]
+           Paragraph(f"{_xml(societe.get('ville_signature')) + ', ' if societe.get('ville_signature') else ''}le {aujourdhui:%d/%m/%Y}", droite)]
     if courrier:
-        el += [Paragraph(f"<b>Objet : relevé de compte – {bail.get('local', '')}</b>", base), Spacer(1, 2 * mm),
+        el += [Paragraph(f"<b>Objet : relevé de compte – {_xml(bail.get('local'))}</b>", base), Spacer(1, 2 * mm),
                Paragraph("Madame, Monsieur,", base),
                Paragraph(f"Vous trouverez ci-dessous le relevé des factures émises depuis le {depuis:%d/%m/%Y} au titre du bail des locaux "
                          f"désignés ci-dessus. Sauf erreur ou omission de notre part, il fait apparaître au {aujourdhui:%d/%m/%Y} "
@@ -325,19 +331,19 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
                          "de votre virement. Si un règlement est intervenu entre-temps, nous vous prions de ne pas tenir compte de ce courrier.", base),
                Paragraph("Nous restons à votre disposition pour tout renseignement et vous prions d'agréer, Madame, Monsieur, "
                          "l'expression de nos salutations distinguées.", base), Spacer(1, 6 * mm),
-               Paragraph(f"{societe.get('signataire') or societe['nom']}<br/>{societe.get('qualite_signataire') or ''}, {societe['nom']}", droite),
+               Paragraph(f"{_xml(societe.get('signataire') or societe['nom'])}<br/>{_xml(societe.get('qualite_signataire'))}, {_xml(societe['nom'])}", droite),
                Spacer(1, 6 * mm)]
     el.append(Paragraph(f"Relevé des factures du {depuis:%d/%m/%Y} au {aujourdhui:%d/%m/%Y}", titre))
-    el.append(Paragraph(f"Bail {bail.get('code', '')} · {bail.get('local', '')}", petit))
+    el.append(Paragraph(f"Bail {_xml(bail.get('code'))} · {_xml(bail.get('local'))}", petit))
     el.append(Spacer(1, 3 * mm))
     corps = [[Paragraph(f"<b>{t}</b>", cell) for t in ("Date", "Facture", "Échéance", "Montant TTC", "Réglé", "Reste dû", "Statut")]]
     for l in lignes:
-        corps.append([Paragraph(f"{l['date']:%d/%m/%Y}", cell), Paragraph(l["numero"] or "—", cell),
+        corps.append([Paragraph(f"{l['date']:%d/%m/%Y}", cell), Paragraph(_xml(l["numero"]) or "—", cell),
                       Paragraph(f"{l['echeance']:%d/%m/%Y}" if l["echeance"] else "—", cell),
                       Paragraph(_eur(l["ttc"]), ParagraphStyle("cd", parent=cell, alignment=2)),
                       Paragraph(_eur(l["regle"]), ParagraphStyle("cd", parent=cell, alignment=2)),
                       Paragraph(f"<b>{_eur(l['reste'])}</b>" if l["reste"] > 0.005 else _eur(l["reste"]), ParagraphStyle("cd", parent=cell, alignment=2)),
-                      Paragraph(l["statut"], cell)])
+                      Paragraph(_xml(l["statut"]), cell)])
     corps.append([Paragraph("<b>Total</b>", cell), "", "", Paragraph(f"<b>{_eur(round(sum(l['ttc'] for l in lignes), 2))}</b>", ParagraphStyle("cd", parent=cell, alignment=2)),
                   Paragraph(f"<b>{_eur(round(sum(l['regle'] for l in lignes), 2))}</b>", ParagraphStyle("cd", parent=cell, alignment=2)),
                   Paragraph(f"<b>{_eur(total_du)}</b>", ParagraphStyle("cd", parent=cell, alignment=2)), ""])

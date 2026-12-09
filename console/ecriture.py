@@ -190,14 +190,15 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
     c.append(Controle("Aucun chevauchement avec un abonnement existant", libre, detail))
 
     cle = cle_idempotence(bail["dossier"], bail["code"], proposition["debut"])
-    synchro_dt = datetime.fromisoformat(dossier["derniere_synchro"]) if dossier.get("derniere_synchro") else None
-    # une simulation ne crée rien dans Pennylane : elle ne bloque pas une création réelle
+    # une simulation ne crée rien dans Pennylane : elle ne bloque pas une création réelle. Un envoi resté sans
+    # réponse a pu créer l'abonnement : il bloque jusqu'à ce qu'un administrateur l'acquitte, après vérification
+    # dans Pennylane. Une simple relecture ne suffit pas, la liste de Pennylane pouvant être en retard.
     deja = [e for e in envois if e["cle"] == cle and (simulation or e.get("mode") != "simulation") and (
-        e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain")
-                                and (synchro_dt is None or synchro_dt <= datetime.fromisoformat(e["horodatage"]))))]
+        e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain") and not e.get("acquitte")))]
     c.append(Controle("Aucun envoi antérieur pour ce bail et cette période", not deja,
                       "Envoi n° " + ", ".join(str(e["id"]) for e in deja) + " déjà journalisé"
-                      + (" : issue incertaine, vérifier dans Pennylane puis actualiser." if any(e["etat"] != "créé" for e in deja) else ".")
+                      + (" : issue incertaine. Vérifier dans Pennylane, puis faire acquitter l'envoi par un administrateur, dans le journal."
+                         if any(e["etat"] != "créé" for e in deja) else ".")
                       if deja else "Le journal ne contient aucun envoi pour cette clé."))
 
     reference = sit.courant or sit.dernier_termine
@@ -430,7 +431,7 @@ def controler_rappel(sit: SituationBail, proposition: dict | None, dossier: dict
                       f"Code Pennylane {corps['invoice_lines'][0]['vat_rate']}." if proposition["tva_connue"] else
                       f"Le taux de {bail.get('tva_pct')} % du bail n'a pas de code Pennylane connu de la console."))
     cle = cle_idempotence(bail["dossier"], bail["code"], proposition["debut"])
-    deja = [e for e in envois if e["cle"] == cle and e["etat"] in ("créé", "en cours", "incertain")
+    deja = [e for e in envois if e["cle"] == cle and (e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain") and not e.get("acquitte")))
             and (simulation or e.get("mode") != "simulation")]
     c.append(Controle("Aucun rappel déjà envoyé pour ce bail et cette révision", not deja,
                       "Envoi n° " + ", ".join(str(e["id"]) for e in deja) + " déjà journalisé"

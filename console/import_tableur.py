@@ -149,7 +149,11 @@ def lire(nom: str, contenu: bytes) -> list[dict]:
         except Exception as exc:
             raise ImportRefuse(f"Classeur illisible : {exc}") from exc
         feuille = wb["Baux"] if "Baux" in wb.sheetnames else wb[wb.sheetnames[0]]
-        brut = [[_texte(v) for v in ligne] for ligne in feuille.iter_rows(values_only=True)]
+        brut = []                                        # lecture bornée : un classeur piégé ne se déplie pas en mémoire
+        for ligne in feuille.iter_rows(values_only=True, max_col=len(COLONNES) + 20):
+            brut.append([_texte(v) for v in ligne])
+            if len(brut) > 4 * LIGNES_MAX:
+                raise ImportRefuse(f"Trop de lignes : {LIGNES_MAX} au plus par import.")
     elif extension == "csv":
         try:
             texte = contenu.decode("utf-8-sig")

@@ -9,6 +9,7 @@ import json
 import logging
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_JUSTIFY, TA_RIGHT
@@ -134,8 +135,13 @@ def _styles():
     }
 
 
+def _xml(texte) -> str:
+    """Texte saisi (raison sociale, locataire, adresse) vers le balisage des paragraphes : rien n'y est interprété."""
+    return escape(str(texte or ""))
+
+
 def _nl(texte: str) -> str:
-    return texte.replace("\n", "<br/>")
+    return _xml(texte).replace("\n", "<br/>")
 
 
 def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict | None = None,
@@ -149,6 +155,7 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
 
     doc = SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=22 * mm, rightMargin=22 * mm, topMargin=18 * mm, bottomMargin=22 * mm,
                             title=f"Révision de loyer – {bail.local}", author=societe.nom)
+    vx = {**v, **{k: _xml(v[k]) for k in ("locataire", "local", "bailleur", "signataire", "qualite") if k in v}}   # dans un paragraphe
     mention = modele["mention_bas_de_page"].format(**v)
 
     def _pied(canvas, _doc):
@@ -166,19 +173,19 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
     el = []
     if societe.demo:
         el += [Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES", st["demo"]), Spacer(1, 4 * mm)]
-    el += [Paragraph(f"<b>{societe.nom}</b>", st["entete"])]
+    el += [Paragraph(f"<b>{_xml(societe.nom)}</b>", st["entete"])]
     if societe.adresse:
         el.append(Paragraph(_nl(societe.adresse), st["base"]))
     if societe.siren:
-        el.append(Paragraph(f"SIREN {societe.siren}", st["petit"]))
+        el.append(Paragraph(f"SIREN {_xml(societe.siren)}", st["petit"]))
     el += [Spacer(1, 8 * mm),
-           Paragraph(f"<b>{bail.locataire}</b><br/>{_nl(bail.adresse_courrier)}", st["droite"]),
+           Paragraph(f"<b>{_xml(bail.locataire)}</b><br/>{_nl(bail.adresse_courrier)}", st["droite"]),
            Spacer(1, 6 * mm),
-           Paragraph(f"{societe.ville_signature + ', ' if societe.ville_signature else ''}le {aujourdhui:%d/%m/%Y}", st["droite"]),
+           Paragraph(f"{_xml(societe.ville_signature) + ', ' if societe.ville_signature else ''}le {aujourdhui:%d/%m/%Y}", st["droite"]),
            Spacer(1, 4 * mm)]
-    objet = modele["objet_gel" if gel else "objet_attente" if attente else "objet_application"].format(**v)
+    objet = modele["objet_gel" if gel else "objet_attente" if attente else "objet_application"].format(**vx)
     el += [Paragraph(f"Objet : {objet}", st["objet"]),
-           Paragraph(f"Bail du {v['date_effet_bail']} – locaux : {bail.local}", st["petit"]),
+           Paragraph(f"Bail du {v['date_effet_bail']} – locaux : {_xml(bail.local)}", st["petit"]),
            Spacer(1, 3 * mm), Paragraph(modele["intro"], st["base"])]
     if gel:
         paras = list(modele["gel"])
@@ -191,7 +198,7 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
         if bail.plafond_annuel_pct is not None and l.loyer_brut is not None and l.loyer_retenu is not None and l.loyer_retenu < l.loyer_brut:
             paras.append(modele["application_plafond"])
     for ptxt in paras:
-        el.append(Paragraph(ptxt.format(**v), st["base"]))
+        el.append(Paragraph(ptxt.format(**vx), st["base"]))
 
     if not attente:
         cadre = lambda t, entete=True: t.setStyle(TableStyle([
@@ -225,9 +232,9 @@ def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pa
         el += [t, Spacer(1, 5 * mm)]
         if not gel and avant["ttc"] != apres["ttc"] and modele.get("virement"):
             suite = modele.get("rappel_baisse" if apres["ttc"] < avant["ttc"] else "rappel_hausse", "")
-            el.append(Paragraph((modele["virement"] + (" " + suite if suite else "")).format(**v), st["base"]))
+            el.append(Paragraph((modele["virement"] + (" " + suite if suite else "")).format(**vx), st["base"]))
     el += [Paragraph(modele["cloture"], st["base"]), Spacer(1, 8 * mm),
-           Paragraph(f"{v['signataire']}<br/>{v['qualite']}, {societe.nom}", st["droite"])]
+           Paragraph(f"{vx['signataire']}<br/>{vx['qualite']}, {_xml(societe.nom)}", st["droite"])]
     chemin.parent.mkdir(parents=True, exist_ok=True)
     doc.build(el, onFirstPage=_pied, onLaterPages=_pied)
     return chemin

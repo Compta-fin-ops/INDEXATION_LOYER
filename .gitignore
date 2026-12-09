@@ -16,3 +16,12 @@ data/*.sqlite*
 data/pieces/
 data/test/
 data/sauvegardes/
+
+# jamais de base, de secret ni de pièce de client dans le dépôt, où qu'ils soient posés
+*.sqlite
+*.sqlite-*
+*.db
+.env
+.env.*
+out/*.pdf
+out/*.zip

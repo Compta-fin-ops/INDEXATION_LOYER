@@ -210,7 +210,7 @@ CREATE INDEX IF NOT EXISTS ix_fac_client ON factures(dossier, customer_id);
 MIGRATIONS = {
     "dossiers": (("forme", "TEXT DEFAULT ''"), ("adresse", "TEXT DEFAULT ''"), ("signataire", "TEXT DEFAULT ''"),
                  ("qualite_signataire", "TEXT DEFAULT 'Gérant'"), ("ville_signature", "TEXT DEFAULT ''"), ("sandbox_confirme", "TEXT"),
-                 ("mode_finalisation", "TEXT DEFAULT 'awaiting_validation'")),
+                 ("mode_finalisation", "TEXT DEFAULT 'awaiting_validation'"), ("societe_pennylane", "INTEGER")),
     "baux": (("loyer_prochain_annuel", "REAL"), ("date_revision_suivante", "TEXT"), ("calcule", "INTEGER DEFAULT 0"),
              ("type_bail", "TEXT DEFAULT 'Commercial'"), ("adresse_locataire", "TEXT DEFAULT ''"),
              ("trimestre_base", "TEXT DEFAULT ''"), ("periodicite_revision_ans", "INTEGER DEFAULT 1"),
@@ -219,7 +219,7 @@ MIGRATIONS = {
              ("reprise_date", "TEXT"), ("reprise_loyer_annuel", "REAL"), ("reprise_trimestre", "TEXT"),
              ("mention_historique", "TEXT DEFAULT ''")),
     "envois": (("auteur", "TEXT DEFAULT ''"), ("nature", "TEXT DEFAULT 'abonnement'"), ("facture_id", "INTEGER"),
-               ("lot", "TEXT DEFAULT ''"), ("verification", "TEXT DEFAULT ''")),
+               ("lot", "TEXT DEFAULT ''"), ("verification", "TEXT DEFAULT ''"), ("acquitte", "TEXT DEFAULT ''")),
     "abonnements": (("parametres", "TEXT DEFAULT ''"),),
     "factures": (("reference", "TEXT DEFAULT ''"),),
 }

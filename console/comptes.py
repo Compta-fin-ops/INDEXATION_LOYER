@@ -23,20 +23,21 @@ LONGUEUR_MIN = 12
 ECHECS_MAX = 5                       # au-delà, le compte est bloqué quelques minutes
 BLOCAGE = timedelta(minutes=15)
 DUREE_SESSION = timedelta(hours=12)
-_N, _R, _P = 2 ** 14, 8, 1           # paramètres scrypt
+_N, _R, _P = 2 ** 17, 8, 1           # paramètres scrypt ; une empreinte plus faible est recalculée à la connexion
+_MEMOIRE = 2 ** 28                   # plafond de mémoire accordé à scrypt : 128 Mo sont nécessaires avec ces paramètres
 _LEURRE = None                       # empreinte calculée pour un identifiant inconnu : même durée de réponse
 
 
 def hacher(mot_de_passe: str) -> str:
     sel = secrets.token_bytes(16)
-    cle = hashlib.scrypt(mot_de_passe.encode("utf-8"), salt=sel, n=_N, r=_R, p=_P, dklen=32)
+    cle = hashlib.scrypt(mot_de_passe.encode("utf-8"), salt=sel, n=_N, r=_R, p=_P, dklen=32, maxmem=_MEMOIRE)
     return f"scrypt${_N}${_R}${_P}${sel.hex()}${cle.hex()}"
 
 
 def verifier(mot_de_passe: str, stocke: str) -> bool:
     try:
         _, n, r, p, sel, cle = stocke.split("$")
-        calcule = hashlib.scrypt(mot_de_passe.encode("utf-8"), salt=bytes.fromhex(sel), n=int(n), r=int(r), p=int(p), dklen=32)
+        calcule = hashlib.scrypt(mot_de_passe.encode("utf-8"), salt=bytes.fromhex(sel), n=int(n), r=int(r), p=int(p), dklen=32, maxmem=_MEMOIRE)
     except (ValueError, AttributeError):
         return False
     return hmac.compare_digest(calcule, bytes.fromhex(cle))
@@ -95,20 +96,30 @@ def authentifier(cx: sqlite3.Connection, identifiant: str, mot_de_passe: str) ->
     """(compte, message d'erreur). Le message ne dit jamais si c'est l'identifiant ou le mot de passe qui est faux."""
     global _LEURRE
     maintenant = _maintenant()
-    refus = "Identifiant ou mot de passe incorrect."
+    # même message dans tous les cas, compte bloqué compris : il ne dit pas si l'identifiant existe
+    refus = (f"Identifiant ou mot de passe incorrect. Après {ECHECS_MAX} essais manqués, un compte est bloqué "
+             f"{int(BLOCAGE.total_seconds() // 60)} minutes.")
     u = cx.execute("SELECT * FROM utilisateurs WHERE identifiant=?", (normaliser(identifiant),)).fetchone()
     if u is None or not u["actif"]:
         _LEURRE = _LEURRE or hacher("leurre de durée constante")
         verifier(mot_de_passe, _LEURRE)
         return None, refus
     if u["bloque_jusqu"] and datetime.fromisoformat(u["bloque_jusqu"]) > maintenant:
-        return None, f"Compte bloqué après {ECHECS_MAX} essais. Réessayer dans quelques minutes, ou demander à un administrateur."
+        return None, refus
     if not verifier(mot_de_passe, u["mot_de_passe"]):
         echecs = (u["echecs"] or 0) + 1
         bloque = (maintenant + BLOCAGE).isoformat(timespec="seconds") if echecs >= ECHECS_MAX else None
         cx.execute("UPDATE utilisateurs SET echecs=?, bloque_jusqu=? WHERE id=?", (0 if bloque else echecs, bloque, u["id"]))
+        if bloque:                                       # trace : un blocage répété signale des essais de mots de passe
+            from . import referentiel
+            referentiel.tracer(cx, "Compte bloqué", f"{u['identifiant']} · {ECHECS_MAX} essais manqués, jusqu'à {bloque[11:16]}")
         cx.commit()
         return None, refus
+    try:                                                 # empreinte calculée avec d'anciens paramètres : la renforcer
+        if int(u["mot_de_passe"].split("$")[1]) < _N:
+            cx.execute("UPDATE utilisateurs SET mot_de_passe=? WHERE id=?", (hacher(mot_de_passe), u["id"]))
+    except (ValueError, IndexError):
+        pass
     cx.execute("UPDATE utilisateurs SET echecs=0, bloque_jusqu=NULL, derniere_connexion=? WHERE id=?",
                (maintenant.isoformat(timespec="seconds"), u["id"]))
     cx.commit()

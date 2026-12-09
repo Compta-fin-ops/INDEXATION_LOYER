@@ -31,7 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_parser("demo", help="Charge le portefeuille fictif")
     s = sp.add_parser("serve", help="Lance la console web")
     s.add_argument("--port", type=int, default=8000)
-    s.add_argument("--hote", default="127.0.0.1", help="Laisser 127.0.0.1 tant que la console n'a pas d'authentification")
+    s.add_argument("--hote", default="127.0.0.1", help="Adresse d'écoute. 127.0.0.1 (défaut) : ce poste seulement. Toute autre "
+                                                       "adresse ouvre la console au réseau et exige --certificat et --cle, ou --proxy-tls")
+    s.add_argument("--certificat", help="Certificat TLS (fichier PEM) : la console se sert alors en HTTPS")
+    s.add_argument("--cle", help="Clé privée du certificat TLS (fichier PEM)")
+    s.add_argument("--proxy-tls", action="store_true", help="Un serveur placé devant la console chiffre déjà l'accès (HTTPS)")
+    s.add_argument("--nom", action="append", default=[], help="Nom sous lequel les postes appellent la console (répétable)")
     i = sp.add_parser("importer", help="Reprend les baux d'un ancien classeur d'indexation")
     i.add_argument("classeur")
     i.add_argument("--dossier", help="Code du dossier (défaut : dérivé de la raison sociale)")
@@ -62,14 +67,23 @@ def main(argv: list[str] | None = None) -> int:
         return _base_de_test(args)
     if args.cmd == "serve":
         print("Base de " + db.environnement(db.connecter(args.base)).upper() + " : " + str(args.base))
-        if args.hote not in ("127.0.0.1", "localhost"):
-            print("ATTENTION : la console sera joignable depuis d'autres postes, et sans HTTPS les mots de passe "
-                  "circulent en clair sur le réseau. À réserver à un serveur placé derrière un accès chiffré.", file=sys.stderr)
+        local = args.hote in ("127.0.0.1", "localhost", "::1")
+        tls = bool(args.certificat and args.cle)
+        if bool(args.certificat) != bool(args.cle):
+            print("REFUS : --certificat et --cle vont ensemble.", file=sys.stderr)
+            return 2
+        if not local and not tls and not args.proxy_tls:
+            print("REFUS : hors de ce poste, la console ne se sert pas sans chiffrement. Sans HTTPS, les mots de passe, les "
+                  "sessions et les jetons Pennylane saisis circuleraient en clair sur le réseau.\n"
+                  "Fournir --certificat et --cle, ou déclarer --proxy-tls si un serveur chiffre déjà l'accès.", file=sys.stderr)
+            return 2
+        hotes = {"127.0.0.1", "localhost", "::1", args.hote.lower(), *(n.lower() for n in args.nom)} - {"0.0.0.0", "::"}
         if db.connecter(args.base).execute("SELECT COUNT(*) AS n FROM utilisateurs").fetchone()["n"] == 0:
             print("Aucun compte : créer le premier avec  python -m console utilisateur creer", file=sys.stderr)
         import uvicorn
         from .app import creer_app
-        uvicorn.run(creer_app(args.base), host=args.hote, port=args.port)
+        uvicorn.run(creer_app(args.base, hotes=hotes), host=args.hote, port=args.port,
+                    **({"ssl_certfile": args.certificat, "ssl_keyfile": args.cle} if tls else {}))
         return 0
     cx = db.connecter(args.base)
     if args.cmd == "demo":

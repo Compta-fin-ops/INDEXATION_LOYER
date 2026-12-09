@@ -1,7 +1,9 @@
 """Réglages communs des tests."""
 import pytest
 
-from console import jetons
+from console import comptes, jetons
+
+comptes._N = 2 ** 12                  # empreintes rapides pour les tests ; la valeur réelle est contrôlée à part
 
 
 class CoffreEnMemoire:

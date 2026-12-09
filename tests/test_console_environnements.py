@@ -146,7 +146,7 @@ def test_tester_la_connexion_pennylane_lecture_seule(production, monkeypatch):
     def faux(req, timeout=30):
         appels.append((req.get_method(), req.full_url, req.get_header("Authorization")))
         if req.full_url.endswith("/me"):
-            return _Reponse({"user": {"id": 7, "email": "moi@exemple.fr"}, "company": {"id": 99, "name": "Sandbox - moi@exemple.fr"}})
+            return _Reponse({"user": {"id": 7, "email": "moi@exemple.fr"}, "company": {"id": 99, "name": "Sandbox - moi@exemple.fr", "reg_no": "sandbox-99"}})
         return _Reponse({"items": [], "has_more": False, "next_cursor": None})
 
     monkeypatch.setenv("PENNYLANE_TOKEN_HALLES", "jeton-secret-de-test")

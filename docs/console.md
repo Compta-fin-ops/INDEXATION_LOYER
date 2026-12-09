@@ -508,8 +508,8 @@ première connexion. Un compte ne se supprime pas, il se désactive : l'historiq
 
 | Sujet | Ce qui est en place |
 |---|---|
-| Mots de passe | 12 caractères au moins. La base ne garde qu'une empreinte scrypt salée, jamais le mot de passe |
-| Essais répétés | Compte bloqué 15 minutes après 5 échecs. Le message ne dit pas si c'est l'identifiant ou le mot de passe qui est faux |
+| Mots de passe | 12 caractères au moins. La base ne garde qu'une empreinte scrypt salée (N = 2^17), jamais le mot de passe ; une empreinte plus ancienne est recalculée à la connexion |
+| Essais répétés | Compte bloqué 15 minutes après 5 échecs, blocage tracé dans l'historique. Le message est le même pour un identifiant inconnu, un mot de passe faux et un compte bloqué |
 | Session | 12 heures. Témoin inaccessible aux scripts de la page ; la base ne garde que l'empreinte du jeton |
 | Changement de rôle, désactivation, nouveau mot de passe | Les sessions du compte sont fermées à l'instant |
 | Formulaire posté depuis un autre site | Refusé : l'en-tête `Origin`, à défaut `Referer`, doit désigner la console |
@@ -517,11 +517,27 @@ première connexion. Un compte ne se supprime pas, il se désactive : l'historiq
 | Écritures simultanées | Une requête à la fois sur la base |
 | Jetons Pennylane | Ni dans la base ni dans le dépôt : ils vivent dans le coffre du système ou dans une variable d'environnement, et la base ne retient que leur nom technique. Dépôt réservé à un administrateur ; un jeton n'est jamais réaffiché. Le jeton d'écriture reste, à ce stade, une variable d'environnement |
 | Pièces jointes | Extension et contenu concordants (PDF, PNG, JPEG, Word), 25 Mo au plus, rangées sous leur empreinte, servies en téléchargement |
-| Données | La base et les pièces sont exclues du dépôt |
+| Données | La base et les pièces sont exclues du dépôt, où qu'elles soient posées (`*.sqlite`, `*.db`, `.env`) |
+| Nom du jeton d'une société | Posé et modifié par un administrateur seulement ; jamais celui d'une autre société ni d'un jeton d'écriture. Au dépôt du jeton d'écriture, la console retient le numéro de la société Pennylane : toute écriture vers une autre société est refusée |
+| Envoi resté sans réponse de Pennylane | Bloque toute nouvelle création pour ce bail et cette période jusqu'à ce qu'un administrateur l'acquitte, après vérification dans Pennylane. Une simple relecture ne lève pas le blocage |
+| Requêtes | 30 Mo au plus, lues en entier avant d'occuper la console. En-têtes posés sur toutes les réponses : pas d'affichage dans un cadre, pas de devinette du type de fichier, politique de contenu limitée à la console |
+| PDF | Les noms et adresses saisis, et les textes lus dans Pennylane, sont neutralisés avant mise en page : aucun balisage ni lien n'y est interprété |
+| Import Excel | Lecture bornée en lignes et en colonnes ; analyse XML durcie (`defusedxml`) |
+| Documentation d'API | Plus servie par la console |
 
-**Ce qui manque encore pour ouvrir la console à d'autres postes.** Elle écoute sur `127.0.0.1`. Sans connexion
-chiffrée (HTTPS), un mot de passe circulerait en clair sur le réseau : l'ouverture au réseau du cabinet ou à
-Internet demande un serveur placé derrière un accès chiffré. Il n'y a pas non plus de double authentification.
+**Ouvrir la console à d'autres postes.** Elle écoute sur `127.0.0.1`, c'est-à-dire sur le poste où elle tourne
+et lui seul. Sans connexion chiffrée (HTTPS), mots de passe, sessions et jetons Pennylane saisis circuleraient en
+clair sur le réseau : la console refuse donc de démarrer sur une autre adresse sans `--certificat` et `--cle`
+(elle se sert alors en HTTPS), ou sans `--proxy-tls` si un serveur placé devant elle chiffre déjà l'accès.
+`--nom` déclare le nom sous lequel les postes l'appellent ; tout autre nom d'hôte est refusé. Il n'y a pas de
+double authentification : ne pas l'exposer à Internet.
+
+**Ce que la console ne protège pas, et qui relève du poste.** La base, les pièces et les sauvegardes sont en
+clair sur le disque, sans droits particuliers : chiffrer le disque (BitLocker), ne pas placer le dossier de la
+console dans un espace synchronisé (OneDrive, Dropbox), copier les sauvegardes sur un autre support. La base de
+test recopie les comptes et les pièces : elle demande les mêmes précautions. Les mises à jour suivent une
+branche du dépôt et des dépendances non figées : ne mettre à jour la production qu'après lecture de ce qui a
+changé.
 
 ## Limites connues
 
@@ -535,7 +551,7 @@ Internet demande un serveur placé derrière un accès chiffré. Il n'y a pas no
 - **Plafonnement légal temporaire de l'ILC.** Non modélisé. Une révision concernée se saisit par le point de reprise.
 - **Bornage d'un abonnement sans terme.** La console ne modifie pas un abonnement existant. Un abonnement repris
   sans terme se borne une fois, à la main, dans Pennylane ; les suivants, créés par la console, sont bornés.
-- **Envoi d'une facture.** La console ne finalise ni n'envoie aucune facture : tout se valide dans Pennylane.
+- **Envoi d'une facture.** La console ne finalise ni n'envoie elle-même aucune facture. Les factures d'un abonnement suivent le mode de finalisation réglé pour la société : brouillon par défaut.
 - **Envoi du courrier.** Le PDF est produit par la console ; il n'est ni envoyé ni déposé dans Pennylane.
   L'API d'envoi par courriel de Pennylane porte sur les factures et les documents commerciaux, avec un modèle
   de courriel choisi dans Pennylane : elle n'envoie pas une lettre libre. Une facture expose une liste

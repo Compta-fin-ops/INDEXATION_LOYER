@@ -67,7 +67,7 @@
     <h2>Environnement de test Pennylane</h2>
     {% if d.sandbox_confirme %}<p style="margin-top: 0"><span class="pastille ok">Déclaré</span> le {{ d.sandbox_confirme[:10] | date_fr }} : Pennylane a confirmé une société de test (Sandbox).{% if environnement == 'test' %} Depuis cette base de test, les créations de ce dossier sont réelles, dans la Sandbox.{% endif %}</p>
     {% else %}<p style="margin-top: 0"><span class="pastille neutre">Non déclaré</span> {% if environnement == 'test' %}Depuis cette base de test, les créations de ce dossier sont simulées.{% else %}Sans effet en base de production, où ce dossier est traité comme un dossier réel.{% endif %}</p>{% endif %}
-    <p class="discret petit">Une base de test n'écrit que dans un environnement de test Pennylane. La déclaration exige que Pennylane le confirme à l'instant : société immatriculée « sandbox-… » ou nommée « Sandbox… ». Avant chaque création réelle depuis une base de test, la console le revérifie avec le jeton d'écriture.</p>
+    <p class="discret petit">Une base de test n'écrit que dans un environnement de test Pennylane. La déclaration exige que Pennylane le confirme à l'instant : société immatriculée « sandbox-… ». Avant chaque création réelle depuis une base de test, la console le revérifie avec le jeton d'écriture.</p>
     {% if utilisateur.role == 'administrateur' and source %}<form method="post" action="/dossiers/{{ d.code }}/sandbox">{% if d.sandbox_confirme %}<input type="hidden" name="action" value="retirer"><button type="submit">Retirer la déclaration</button>{% else %}<button type="submit">Vérifier et déclarer</button>{% endif %}</form>{% endif %}
   </div>
 </div>
