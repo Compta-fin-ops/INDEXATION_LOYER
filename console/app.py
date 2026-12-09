@@ -534,7 +534,12 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     continue
                 if indice and (r["publie"] or r["gel"]) != (indice == "publie"):
                     continue
-                lignes.append({"sit": sit, "etats": etats.get(b["id"], set()), "r": r, "n": rp.ECHEANCES_PAR_AN.get(b.get("periodicite"), 12)})
+                # dans une liste, l'état dit si la facturation suit le bail. Les factures impayées relèvent du recouvrement :
+                # elles se lisent sur la fiche du bail, pas ici, où elles noieraient le reste.
+                autres = [e for e in sit.ecarts if e.type != "IMPAYE"]
+                lignes.append({"sit": sit, "etats": etats.get(b["id"], set()), "r": r, "n": rp.ECHEANCES_PAR_AN.get(b.get("periodicite"), 12),
+                               "ecarts": [e for e in autres if e.gravite != "info"],
+                               "gravite": next((g for g in rp.GRAVITES if any(e.gravite == g for e in autres)), "ok")})
             if debut or fin:
                 lignes.sort(key=lambda x: x["r"]["date"])
             orphelins = [e for e in a["ecarts"] if e.type == "ORPHELIN"]

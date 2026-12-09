@@ -246,6 +246,10 @@ réponse réelle : la lecture du nom est tolérante.
 
 ## La page « Baux » : les baux par société
 
+La colonne « État » de cette liste dit si la facturation suit le bail. Les factures impayées n'y figurent pas et
+ne pèsent pas sur la pastille : elles relèvent du recouvrement et se lisent sur la fiche du bail, onglet
+« Factures », où elles gardent leur gravité.
+
 La console s'ouvre sur la liste de tous les baux, regroupés par société. Chaque société se déplie d'un clic,
 ou toutes à la fois. Aucun total de loyers ni de chiffre d'affaires : seulement ce qui est à corriger et les
 réindexations à piloter.

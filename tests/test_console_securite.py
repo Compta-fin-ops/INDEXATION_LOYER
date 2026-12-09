@@ -298,3 +298,25 @@ def test_supprimer_une_societe_archivee_sans_bail_ni_trace(console):
         assert c.get(url).status_code == 200, url
     assert c.get("/dossiers/HALLES").status_code == 404
     assert c.post("/dossiers", data={"code": "HALLES", "nom": "SCI des Halles"}, follow_redirects=False).status_code == 303   # code de nouveau libre
+
+
+def test_les_impayes_ne_figurent_que_sur_la_fiche_du_bail(tmp_path):
+    """Dans les listes, l'état d'un bail dit si la facturation suit le bail ; les factures impayées n'y pèsent pas."""
+    from console import depot, rapprochement as rp, simulation
+    chemin = tmp_path / "demo.sqlite"
+    cx = db.connecter(chemin)
+    simulation.charger_demo(cx, AUJ)
+    c = client_connecte(creer_app(chemin, AUJ), chemin)
+    x = depot.charger(cx, None, AUJ)[0]
+    situations = rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], AUJ)["situations"]
+    seul = next((s for s in [s for d in depot.charger(cx, None, AUJ) for s in rp.analyser_dossier(
+        d["dossier"], d["baux"], d["abonnements"], d["factures"], AUJ)["situations"]]
+        if s.ecarts and all(e.type == "IMPAYE" or e.gravite == "info" for e in s.ecarts) and any(e.type == "IMPAYE" for e in s.ecarts)), None)
+    assert seul is not None and situations
+    for url in ("/baux", f"/dossiers/{seul.bail['dossier']}", "/baux?filtre=corriger"):
+        assert "impayée depuis" not in c.get(url).text, url
+    # un bail dont le seul défaut est un impayé n'est ni « bloquant » ni « à traiter » dans la liste de sa société
+    ligne = c.get(f"/dossiers/{seul.bail['dossier']}").text.split(f'href="/baux/{seul.bail["id"]}">{seul.bail["code"]}</a>')[1].split("</tr>")[0]
+    assert "Bloquant" not in ligne and "À traiter" not in ligne
+    # sur sa fiche, l'impayé reste affiché avec sa gravité
+    assert "impayée depuis" in c.get(f"/baux/{seul.bail['id']}").text
