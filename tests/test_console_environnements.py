@@ -356,7 +356,11 @@ def test_jeton_d_ecriture_verifie_et_ecriture_en_sandbox_depuis_la_base_de_test(
     # base de test : simulée tant que le dossier n'est pas déclaré environnement de test
     db.copier_vers_test(prod, test)
     t = client_connecte(creer_app(test, AUJ), test)
-    assert "Simuler la création" in t.get("/baux/1/abonnement").text
+    page = t.get("/baux/1/abonnement").text
+    assert "Simuler la création" in page
+    empreinte = page.split('name="empreinte" value="')[1].split('"')[0]
+    t.post("/baux/1/abonnement", data={"empreinte": empreinte, "confirmation": "B01"})       # une simulation d'abord
+    assert db.connecter(test).execute("SELECT mode FROM envois").fetchone()["mode"] == "simulation" and not etat["posts"]
     etat["sandbox"] = False
     assert "ne confirme pas un environnement de test" in t.post("/dossiers/HALLES/sandbox").text
     etat["sandbox"] = True
@@ -367,8 +371,8 @@ def test_jeton_d_ecriture_verifie_et_ecriture_en_sandbox_depuis_la_base_de_test(
     empreinte = page.split('name="empreinte" value="')[1].split('"')[0]
     r = t.post("/baux/1/abonnement", data={"empreinte": empreinte, "confirmation": "B01"}, follow_redirects=False)
     assert r.status_code == 303 and len(etat["posts"]) == 1 and etat["posts"][0][1] == ECRITURE
-    e = db.connecter(test).execute("SELECT mode, etat FROM envois").fetchone()
-    assert (e["mode"], e["etat"]) == ("pennylane", "créé")
+    e = db.connecter(test).execute("SELECT mode, etat FROM envois ORDER BY id DESC").fetchone()
+    assert (e["mode"], e["etat"]) == ("pennylane", "créé")                       # la simulation antérieure n'a pas bloqué
     # la production n'a rien vu de cet envoi, et la déclaration se retire
     assert db.connecter(prod).execute("SELECT COUNT(*) FROM envois").fetchone()[0] == 0
     assert "Déclaration retirée" in t.post("/dossiers/HALLES/sandbox", data={"action": "retirer"}).text

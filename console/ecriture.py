@@ -142,7 +142,8 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
 
     cle = cle_idempotence(bail["dossier"], bail["code"], proposition["debut"])
     synchro_dt = datetime.fromisoformat(dossier["derniere_synchro"]) if dossier.get("derniere_synchro") else None
-    deja = [e for e in envois if e["cle"] == cle and (
+    # une simulation ne crée rien dans Pennylane : elle ne bloque pas une création réelle
+    deja = [e for e in envois if e["cle"] == cle and (simulation or e.get("mode") != "simulation") and (
         e["etat"] == "créé" or (e["etat"] in ("en cours", "incertain")
                                 and (synchro_dt is None or synchro_dt <= datetime.fromisoformat(e["horodatage"]))))]
     c.append(Controle("Aucun envoi antérieur pour ce bail et cette période", not deja,
@@ -370,7 +371,8 @@ def controler_rappel(sit: SituationBail, proposition: dict | None, dossier: dict
                       f"Code Pennylane {corps['invoice_lines'][0]['vat_rate']}." if proposition["tva_connue"] else
                       f"Le taux de {bail.get('tva_pct')} % du bail n'a pas de code Pennylane connu de la console."))
     cle = cle_idempotence(bail["dossier"], bail["code"], proposition["debut"])
-    deja = [e for e in envois if e["cle"] == cle and e["etat"] in ("créé", "en cours", "incertain")]
+    deja = [e for e in envois if e["cle"] == cle and e["etat"] in ("créé", "en cours", "incertain")
+            and (simulation or e.get("mode") != "simulation")]
     c.append(Controle("Aucun rappel déjà envoyé pour ce bail et cette révision", not deja,
                       "Envoi n° " + ", ".join(str(e["id"]) for e in deja) + " déjà journalisé"
                       + (" : issue incertaine, vérifier dans Pennylane." if any(e["etat"] != "créé" for e in deja) else ".")
