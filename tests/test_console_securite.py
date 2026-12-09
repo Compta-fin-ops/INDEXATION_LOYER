@@ -320,3 +320,68 @@ def test_les_impayes_ne_figurent_que_sur_la_fiche_du_bail(tmp_path):
     assert "Bloquant" not in ligne and "À traiter" not in ligne
     # sur sa fiche, l'impayé reste affiché avec sa gravité
     assert "impayée depuis" in c.get(f"/baux/{seul.bail['id']}").text
+
+
+# ------------------------------------------------------------------ loyer fixe, produits de facturation
+def test_bail_a_loyer_fixe_sans_indexation(console):
+    """« Sans indexation » : aucune révision, loyer inchangé, visible comme tel, abonnement renouvelé pour douze mois."""
+    from console import depot, ecriture, rapprochement as rp
+    c, cx, bail_id, tmp = console
+    r = c.post("/dossiers/HALLES/baux", data={**BAIL, "code": "B02", "locataire": "Garage Fixe", "indice": "Sans indexation",
+                                              "trimestre_base": "", "loyer_initial_annuel": "12000", "customer_id": "4343"}, follow_redirects=False)
+    fixe = int(r.headers["location"].rsplit("/", 1)[1])
+    b = next(x for x in depot.charger(cx, "HALLES", AUJ, tmp / "indices.csv")[0]["baux"] if x["id"] == fixe)
+    assert (b["loyer_attendu_annuel"], b["date_prochaine_revision"], b["trimestre_attendu"]) == (12000.0, None, None)
+    assert rp.mention_speciale(b, AUJ).splitlines()[0] == "Loyer fixe, sans clause d'indexation"
+    # visible : pastille dans la liste, filtre dédié, note sur la fiche ; absent des réindexations et des courriers
+    liste = c.get("/baux").text
+    assert "Loyer fixe</span>" in liste and "Sans indexation (loyer fixe)" in liste
+    filtre = c.get("/baux?indice=fixe").text
+    assert "Garage Fixe" in filtre and "Boulangerie Martin" not in filtre
+    assert "ne prévoit aucune indexation" in c.get(f"/baux/{fixe}").text
+    assert "Garage Fixe" not in c.get("/?etape=indice").text and "Garage Fixe" not in c.get("/?etape=courrier").text
+    assert c.get("/dossiers/HALLES/situation-loyers.pdf").status_code == 200
+    # abonnement proposé : douze mois, au même loyer, et il passe le contrôle de bornage
+    p = rp.proposer_abonnement(b, None, AUJ)
+    assert p["occurrences"] == 12 and p["loyer_connu"] and "douze mois" in p["note"]
+    assert p["corps"]["customer_invoice_data"]["invoice_lines"][0]["raw_currency_unit_price"] == "1000.00"
+    sit = rp.SituationBail(bail=b)
+    borne = next(k for k in ecriture.controler(sit, {**p, "corps": ecriture.imposer_brouillon(p["corps"])}, {}, [], AUJ, True)
+                 if k.libelle.startswith("Abonnement borné"))
+    assert borne.ok
+    # un abonnement qui se termine est signalé pour renouvellement, sans réindexation
+    cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
+                  VALUES (701, 'HALLES', 4343, 'Loyer', 'in_progress', 'awaiting_validation', '2025-12-01', '2026-12-01', 'monthly', 1, 1100)""")
+    cx.commit()
+    etape = c.get("/?etape=creer").text
+    assert "Garage Fixe" in etape and "Renouvellement" in etape
+    # import : la valeur est acceptée
+    from console import import_tableur
+    analyse = import_tableur.analyser(cx, [{"n": 2, "dossier": "HALLES", "locataire": "L", "local": "X", "date_effet": "2024-01-01",
+                                            "loyer_initial_annuel": "1000", "indice": "Sans indexation"}], {}, AUJ)
+    assert analyse["possible"] and analyse["lignes"][0]["loyer_en_vigueur"] == 1000.0
+
+
+def test_produits_de_facturation_par_societe():
+    """Chaque ligne de loyer et de charges doit porter un produit ; la société affiche ceux qu'elle utilise."""
+    from console import rapprochement as rp
+    ligne = lambda label, prix, produit: {"label": label, "unit": "mois", "quantite": 1.0, "prix": prix, "tva": "FR_200", "description": "",
+                                          "produit": produit, "section": None, "remise": None, "montant_ht": float(prix)}
+    bail = lambda i: {"id": i, "dossier": "D", "code": f"B0{i}", "locataire": f"L{i}", "customer_id": 100 + i, "periodicite": "Mensuelle",
+                      "loyer_attendu_annuel": 12000.0, "charges_annuelles": 1200.0, "tva_pct": 20.0}
+    abo = lambda i, lignes: {"id": 500 + i, "customer_id": 100 + i, "statut": "in_progress", "mode": "awaiting_validation", "debut": "2026-01-01",
+                             "fin": "2026-12-01", "montant_ht": 1100.0, "type_regle": "monthly", "intervalle": 1, "parametres": {"lignes": lignes}}
+    abos = [abo(1, [ligne("Loyer mensuel", "1000.00", 11), ligne("Provision sur charges", "100.00", 22)]),
+            abo(2, [ligne("Loyer mensuel", "1000.00", 11), ligne("Provision sur charges", "100.00", 22)]),
+            abo(3, [ligne("Loyer mensuel", "1000.00", 33), ligne("Provision sur charges", "100.00", None)]),     # autre produit, charges libres
+            abo(4, [ligne("Loyer mensuel", "1000.00", 11), ligne("Provision sur charges", "100.00", 11)]),       # même produit
+            {**abo(5, None), "parametres": {}}]                                                                   # lignes non lues
+    a = rp.analyser_dossier({"code": "D", "nom": "SCI"}, [bail(i) for i in range(1, 6)], abos, [], date_ref := __import__("datetime").date(2026, 6, 1))
+    p = a["produits"]
+    assert [(x["id"], x["baux"]) for x in p["loyer"]] == [(11, 3), (33, 1)] and p["loyer"][0]["libelle"] == "Loyer mensuel"
+    assert {x["id"]: x["baux"] for x in p["charges"]} == {22: 2, 11: 1} and (p["sans"], p["non_lus"], p["lus"]) == (1, 1, 4)
+    par_bail = {s.bail["id"]: [(e.gravite, e.titre) for e in s.ecarts if e.type == "PRODUIT"] for s in a["situations"]}
+    assert par_bail[1] == [] and par_bail[2] == [] and par_bail[5] == []
+    assert ("a_traiter", "Ligne de charges sans produit Pennylane") in par_bail[3]
+    assert ("info", "Produit de la ligne de loyer différent de celui des autres baux") in par_bail[3]
+    assert ("a_traiter", "Loyer et charges facturés sur le même produit") in par_bail[4]

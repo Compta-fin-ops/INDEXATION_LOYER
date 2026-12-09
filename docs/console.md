@@ -57,6 +57,40 @@ de l'ancien classeur. Un test vérifie que la console retrouve, bail par bail, l
 
 La console édite ; elle n'envoie rien. La date d'envoi d'un courrier est celle que vous posez.
 
+### Bail à loyer fixe, sans indexation
+
+Le champ « Indice » d'un bail accepte « Sans indexation » : le bail ne prévoit aucune révision.
+
+| Sujet | Traitement |
+|---|---|
+| Loyer en vigueur | Le loyer initial, inchangé |
+| Réindexations, courriers | Aucun : le bail n'apparaît ni dans les indices attendus ni dans les courriers à envoyer |
+| Listes | Pastille « Loyer fixe » dans la colonne « Prochaine réindexation » ; filtre « Indice », « Sans indexation (loyer fixe) » |
+| Abonnement Pennylane | Proposé pour douze mois, au même loyer, à renouveler chaque année : c'est le point de contrôle annuel. Il apparaît à l'étape 3 des réindexations, ligne « Renouvellement, sans réindexation » |
+| Contrôles | Inchangés : montant facturé, TVA, périodicité, terme de l'abonnement, produits |
+| Mention sur la facture | « Loyer fixe, sans clause d'indexation », puis le loyer de base et le premier loyer |
+
+Trimestre de départ, périodicité de révision, méthode et plafond sont sans effet sur un tel bail. Pour un bail
+fixe repris en cours, porter le loyer actuel dans « Loyer initial annuel HT » et laisser la reprise vide. Un
+abonnement existant sans terme n'est pas signalé pour un bail à loyer fixe : il n'a pas de date de révision à
+dépasser.
+
+### Produits de facturation
+
+À chaque collecte, la console lit le produit porté par chaque ligne des abonnements. L'onglet « Baux » d'une
+société affiche, dans « Produits de facturation », les produits utilisés pour le loyer et pour les charges, avec
+le nombre de baux qui les portent.
+
+| Constat sur l'abonnement en cours d'un bail | Gravité |
+|---|---|
+| Ligne de loyer ou de charges sans produit | À traiter |
+| Loyer et charges sur le même produit | À traiter |
+| Produit différent de celui que porte la majorité des baux de la société | Information |
+
+Une ligne est dite « de charges » si son libellé parle de charges ou de provision, « de loyer » sinon. La
+console ne lit pas le catalogue des produits de Pennylane : elle connaît leur numéro, pas leur libellé ni leur
+compte comptable. Les lignes des factures émises hors abonnement ne sont pas contrôlées.
+
 ### Archiver ou supprimer un bail
 
 | Geste | Quand | Ce qui se passe | Qui |
@@ -107,7 +141,10 @@ DM Sans (fichiers dans `indexation_loyer/polices/`, repli sur Helvetica s'ils ma
 | Écarts de la situation des loyers | Hausse de loyer, favorable au bailleur : vert-de-gris gras. Baisse : vermillon gras précédé d'un petit carré. Le signe est toujours écrit |
 | Courrier au locataire | Aucune couleur d'écart : une hausse n'y est pas présentée comme favorable |
 
-Ni le logo ni les mentions du cabinet ne figurent sur ces documents : les courriers partent au nom du bailleur.
+Le logo du cabinet figure sur les documents que le cabinet remet à son client : situation des loyers et état
+annuel des révisions (logo complet en première page, symbole seul sur les suivantes). Il ne figure pas sur les
+courriers adressés au locataire, révision ou relevé de compte, qui partent au nom du bailleur. Les fichiers du
+logo sont ceux de la charte, copiés tels quels dans `indexation_loyer/logos/`.
 
 ### Reprendre un bail en cours, avec son historique
 

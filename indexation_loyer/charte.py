@@ -5,7 +5,8 @@ police (DM Sans), angles vifs, ni dégradé ni ombre. Tableaux : en-tête marine
 sous chaque ligne, pas de quadrillage vertical ni de lignes alternées, total sous un filet marine, sans fond.
 Les tailles de la charte sont données pour l'écran ; à l'impression, le corps de 14 px vaut 10 pt, et le reste suit.
 
-Ni logo ni mentions du cabinet ici : les courriers partent au nom du bailleur.
+Le logo du cabinet figure sur les documents que le cabinet remet à son client (situation des loyers, état annuel
+des révisions), jamais sur un courrier adressé au locataire, qui part au nom du bailleur.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.platypus import Image, Paragraph, Table, TableStyle
 
 MARINE = colors.HexColor("#001a57")
 VERT_DE_GRIS = colors.HexColor("#3c8266")
@@ -28,6 +29,7 @@ GRIS = colors.HexColor("#666a6d")
 ENCRE = colors.HexColor("#2a2d34")
 VERMILLON = colors.HexColor("#c5391f")
 POLICES = Path(__file__).parent / "polices"
+LOGOS = Path(__file__).parent / "logos"              # fichiers de la charte, copiés tels quels ; les PNG en sont le rendu
 
 
 def _polices() -> tuple[str, str, str, str]:
@@ -104,6 +106,32 @@ def synthese(cases: list[tuple[str, str]], largeur: float) -> Table:
                            ("BOTTOMPADDING", (0, 0), (-1, -1), 10), ("LEFTPADDING", (0, 0), (-1, -1), 10),
                            ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
     return t
+
+
+def logo(hauteur: float = 11 * mm):
+    """Logo complet du cabinet, en marine, pour l'en-tête de première page. None si le fichier manque."""
+    fichier = LOGOS / "mcl-logo-fonce.png"
+    if not fichier.exists():
+        return None
+    image = Image(str(fichier), width=hauteur * 352 / 136, height=hauteur, mask="auto")
+    image.hAlign = "LEFT"
+    return image
+
+
+def entete_suite(canvas, reference: str, largeur_page: float, hauteur_page: float, marge: float = 14 * mm) -> None:
+    """En-tête des pages suivantes : le symbole seul à gauche, la référence du document à droite, sur un filet graphite."""
+    canvas.saveState()
+    fichier = LOGOS / "mcl-symbole-fonce.png"
+    haut = hauteur_page - 4 * mm
+    if fichier.exists():
+        canvas.drawImage(str(fichier), marge, haut - 6 * mm, width=6 * mm, height=6 * mm, mask="auto")
+    canvas.setFont(NORMAL, 7.5)
+    canvas.setFillColor(GRIS)
+    canvas.drawRightString(largeur_page - marge, haut - 4.2 * mm, reference)
+    canvas.setStrokeColor(GRAPHITE)
+    canvas.setLineWidth(0.5)
+    canvas.line(marge, haut - 7.5 * mm, largeur_page - marge, haut - 7.5 * mm)
+    canvas.restoreState()
 
 
 def pied(canvas, texte: str, largeur_page: float, marge: float = 14 * mm, page: int | None = None) -> None:

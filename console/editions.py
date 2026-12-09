@@ -84,6 +84,8 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
                             charte.DEMO))
+    if charte.logo():                                    # document remis par le cabinet à son client
+        el += [charte.logo(), Spacer(1, 7 * mm)]
     el += [Paragraph(f"Révisions de loyer de l'année {annee}", titre),
            Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + f" · état établi le {aujourdhui:%d/%m/%Y}", base), Spacer(1, 5 * mm)]
@@ -121,7 +123,11 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
 
     def pied(canvas, d):
         charte.pied(canvas, f"{societe['nom']} – révisions de loyer {annee}", landscape(A4)[0], 14 * mm + 6, d.page)
-    doc.build(el, onFirstPage=pied, onLaterPages=pied)
+    def suite(canvas, d):
+        charte.entete_suite(canvas, f"Révisions de loyer {annee} – {societe['nom']}", *landscape(A4), 14 * mm + 6)
+        pied(canvas, d)
+
+    doc.build(el, onFirstPage=pied, onLaterPages=suite)
     return tampon.getvalue()
 
 
@@ -221,6 +227,8 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
     if fictif:
         el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
                             charte.DEMO))
+    if charte.logo():                                    # document remis par le cabinet à son client
+        el += [charte.logo(), Spacer(1, 7 * mm)]
     el += [Paragraph(f"Situation des loyers au {aujourdhui:%d/%m/%Y}", titre),
            Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f" · SIREN {_xml(societe['siren'])}" if societe.get("siren") else "")
                      + " · loyers annuels hors taxes et hors charges · document d'information", base)]
@@ -253,7 +261,8 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
         el.append(Paragraph(f"4. Autres baux : {len(groupes['autres'])}", section))
         corps = [en(["Bail", "Locataire et local", "Loyer en cours", "Prochaine réindexation"])]
         for x in groupes["autres"]:
-            prochaine = date.fromisoformat(str(x["prochaine"])[:10]).strftime("%d/%m/%Y") if x["prochaine"] else "non déterminée"
+            prochaine = date.fromisoformat(str(x["prochaine"])[:10]).strftime("%d/%m/%Y") if x["prochaine"] else (
+                "loyer fixe, sans indexation" if x["bail"].get("indice") == "Sans indexation" else "non déterminée")
             corps.append([*bail(x["bail"]), Paragraph(_eur(x["loyer"]), droite), Paragraph(prochaine, base)])
         t = Table(corps, colWidths=[13 * mm, 100 * mm, 30 * mm, 126 * mm], repeatRows=1)
         t.setStyle(style)
@@ -265,7 +274,11 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
 
     def pied(canvas, d):
         charte.pied(canvas, f"{societe['nom']} – situation des loyers au {aujourdhui:%d/%m/%Y}", largeur, 14 * mm + 6, d.page)
-    doc.build(el, onFirstPage=pied, onLaterPages=pied)
+    def suite(canvas, d):
+        charte.entete_suite(canvas, f"Situation des loyers au {aujourdhui:%d/%m/%Y} – {societe['nom']}", *landscape(A4), 14 * mm + 6)
+        pied(canvas, d)
+
+    doc.build(el, onFirstPage=pied, onLaterPages=suite)
     return tampon.getvalue()
 
 

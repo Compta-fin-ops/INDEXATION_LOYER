@@ -81,7 +81,7 @@ Les quatre colonnes obligatoires sont en gras. Dates au format JJ/MM/AAAA, monta
 | Charges annuelles HT | Ligne « provision sur charges » de la dernière facture × nombre d'échéances par an. |
 | TVA (%) | Taux de la ligne de loyer : 20, 10, 8,5, 5,5, 2,1 ou 0. Une facture sans TVA : 0, et le noter. |
 | Facturation | Mensuelle / Trimestrielle / Semestrielle / Annuelle : d'après la période facturée et l'écart entre deux factures. |
-| Indice | ILC / ILAT / ICC / IRL : celui que nomme la mention. |
+| Indice | ILC / ILAT / ICC / IRL : celui que nomme la mention. « Sans indexation » pour un bail à loyer fixe, sans clause d'indexation : seulement si un document le dit, ou si l'utilisateur le confirme. Une facture sans mention d'indice ne suffit pas à le conclure. Le loyer actuel va alors dans « Loyer initial annuel HT », et le trimestre, la périodicité de révision, le plafond et les colonnes « Reprise » restent vides. |
 | Trimestre de départ | Trimestre de l'indice de base, sous la forme `2019-T1`. |
 | Révision tous les (ans) | 1, 2 ou 3 : « annuelle », « triennale », ou l'écart entre deux révisions. |
 | Méthode | Chaînée (chaque révision part du loyer précédent) ou Base fixe (chaque révision repart du loyer et de l'indice d'origine). Rarement lisible sur une facture : vide = Chaînée, à signaler. |

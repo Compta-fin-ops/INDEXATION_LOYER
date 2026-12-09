@@ -11,6 +11,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 
+from indexation_loyer.baux import SANS_INDEXATION
+
 ECHEANCES_PAR_AN = {"Mensuelle": 12, "Trimestrielle": 4, "Semestrielle": 2, "Annuelle": 1}
 INTERVALLE_MOIS = {"Mensuelle": 1, "Trimestrielle": 3, "Semestrielle": 6, "Annuelle": 12}
 UNITE = {"Mensuelle": "mois", "Trimestrielle": "trimestre", "Semestrielle": "semestre", "Annuelle": "an"}
@@ -390,7 +392,60 @@ def ventiler(abo: dict) -> dict | None:
     return {"loyer": round(sum(map(montant, loyers)), 2), "charges": round(sum(map(montant, charges)), 2),
             "autres": [(l["label"], montant(l)) for l in autres],
             "tva_pct": taux.get(codes.pop()) if len(codes) == 1 else None,
-            "detail": [(l["label"], montant(l), "loyer" if l in loyers else "charges" if l in charges else "autre") for l in lues]}
+            "detail": [(l["label"], montant(l), "loyer" if l in loyers else "charges" if l in charges else "autre") for l in lues],
+            "produits": {"loyer": [(l.get("produit"), l["label"]) for l in loyers],
+                         "charges": [(l.get("produit"), l["label"]) for l in charges]}}
+
+
+def controler_produits(dossier: dict, situations: list) -> dict:
+    """Produits Pennylane portés par les lignes de loyer et de charges des abonnements en cours d'une société.
+
+    Ajoute aux baux concernés un écart « PRODUIT » : ligne sans produit, loyer et charges sur le même produit, ou
+    produit différent de celui que porte la majorité des baux de la société. Retourne la synthèse de la société :
+    {"loyer": [{id, libelle, baux}], "charges": [...], "sans": lignes sans produit, "non_lus": abonnements dont les
+    lignes n'ont pas été lues}. La console ne lit pas le catalogue des produits : elle ne connaît que leur numéro."""
+    usage = {"loyer": {}, "charges": {}}
+    libelles: dict = {}
+    lus, non_lus, sans = [], 0, 0
+    for s in situations:
+        if not s.courant:
+            continue
+        v = ventiler(s.courant)
+        if v is None:
+            non_lus += 1
+            continue
+        lus.append((s, v["produits"]))
+        for nature in usage:
+            for pid in {p for p, _ in v["produits"][nature]}:
+                usage[nature][pid] = usage[nature].get(pid, 0) + 1
+            for pid, libelle in v["produits"][nature]:
+                libelles.setdefault(pid, libelle)
+    majoritaire = {n: max((p for p in d if p is not None), key=lambda p: d[p], default=None) for n, d in usage.items()}
+    for s, par_nature in lus:
+        b = s.bail
+        e = lambda gravite, titre, detail, action: s.ecarts.append(Ecart(
+            type="PRODUIT", gravite=gravite, dossier=dossier["code"], titre=titre, detail=detail, action=action,
+            bail_id=b["id"], bail_code=b.get("code", ""), locataire=b.get("locataire", ""), abonnement_id=s.courant["id"]))
+        for nature in ("loyer", "charges"):
+            ids = [p for p, _ in par_nature[nature]]
+            if None in ids:
+                sans += ids.count(None)
+                e("a_traiter", f"Ligne de {nature} sans produit Pennylane",
+                  f"L'abonnement n° {s.courant['id']} facture « {next(l for p, l in par_nature[nature] if p is None)} » sur une ligne libre, "
+                  "sans produit : elle échappe au paramétrage comptable du produit.", "Rattacher la ligne à son produit dans Pennylane")
+            autre = next((p for p in ids if p is not None and majoritaire[nature] not in (None, p)), None)
+            if autre is not None and usage[nature][majoritaire[nature]] > usage[nature][autre]:
+                e("info", f"Produit de la ligne de {nature} différent de celui des autres baux",
+                  f"Produit n° {autre}, contre n° {majoritaire[nature]} pour {usage[nature][majoritaire[nature]]} bail/baux de la société.",
+                  "Vérifier le produit de la ligne dans Pennylane")
+        communs = {p for p, _ in par_nature["loyer"]} & {p for p, _ in par_nature["charges"]} - {None}
+        if communs:
+            e("a_traiter", "Loyer et charges facturés sur le même produit",
+              f"L'abonnement n° {s.courant['id']} porte le produit n° {sorted(communs)[0]} sur sa ligne de loyer et sur sa ligne de charges.",
+              "Rattacher la provision sur charges à son propre produit dans Pennylane")
+    synthese = {n: [{"id": p, "libelle": libelles.get(p, ""), "baux": k} for p, k in sorted(d.items(), key=lambda x: -x[1]) if p is not None]
+                for n, d in usage.items()}
+    return {**synthese, "sans": sans, "non_lus": non_lus, "lus": len(lus)}
 
 
 def reference_rappel(bail: dict, revision: date) -> str:
@@ -533,6 +588,9 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
         while pas > 1 and effet and (debut.year * 12 + debut.month - effet.year * 12 - effet.month) % pas:
             debut = ajouter_mois(debut, 1)               # calé sur les termes du bail : pas d'échéance à cheval sur la révision
     prochaine = _d(bail.get("date_prochaine_revision"))
+    fixe = bail.get("indice") == SANS_INDEXATION
+    if fixe:                                             # loyer fixe : douze mois, renouvelés chaque année à l'identique
+        prochaine = ajouter_mois(debut, 12)
     loyer, revise_le, loyer_connu, periode_revisee = bail.get("loyer_attendu_annuel") or 0, _d(bail.get("date_derniere_revision")), True, False
     count = None
     if prochaine and prochaine <= debut:
@@ -603,6 +661,7 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
                      "Le montant ci-dessous est l'ancien loyer") if not loyer_connu else
                     ("Période au loyer révisé le " + _fr(revise_le) + ", bornée à la révision suivante du " + _fr(prochaine))
                     if periode_revisee else
+                    "Loyer fixe, sans indexation : abonnement de douze mois, à renouveler à l'identique" if fixe else
                     ("Borné à la prochaine révision du " + _fr(prochaine)) if count else
                     "Prochaine révision inconnue : abonnement non borné, à surveiller"}
 
@@ -711,6 +770,7 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
               if proprietaire(f) == b["id"] or (proprietaire(f) is None and (not clients_partages or f.get("subscription_id") is None))]
         situations.append(analyser_bail(b, par_bail[b["id"]], sorted(fs, key=lambda f: f.get("date") or "", reverse=True),
                                         aujourdhui, reglages))
+    produits = controler_produits(dossier, situations)
     ecarts = [e for s in situations for e in s.ecarts]
     crees = liens.get("abonnements") or {}
     for a in orphelins:
@@ -733,7 +793,7 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
     ordre = {g: i for i, g in enumerate(GRAVITES)}
     ecarts.sort(key=lambda x: (ordre[x.gravite], -abs(x.montant)))
     return {
-        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives,
+        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives, "produits": produits,
         "attendu_annuel": attendu, "facture_annuel": facture, "ecart_annuel": round(attendu - facture, 2),
         "nb_baux": len(baux), "nb_ok": sum(1 for s in situations if s.gravite in ("ok", "info")),
         "compte": {g: sum(1 for e in ecarts if e.gravite == g) for g in GRAVITES},

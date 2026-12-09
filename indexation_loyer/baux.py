@@ -15,6 +15,8 @@ from typing import Iterator
 from .periodes import Trimestre
 
 INDICES = ("ILC", "ILAT", "ICC", "IRL")
+SANS_INDEXATION = "Sans indexation"          # bail à loyer fixe : aucune clause d'indexation, aucune révision
+INDICES_BAIL = INDICES + (SANS_INDEXATION,)  # ce qu'un bail peut porter dans son champ « Indice »
 TYPES_BAIL = ("Commercial", "Professionnel", "Habitation", "Dérogatoire", "Autre")
 PERIODICITES_FACTURATION = {"Mensuelle": 12, "Trimestrielle": 4, "Semestrielle": 2, "Annuelle": 1}
 METHODES = ("Chaînée", "Base fixe")
@@ -57,8 +59,8 @@ class Bail:
     erreurs: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if self.indice not in INDICES:
-            self.erreurs.append(f"Indice inconnu {self.indice!r} (attendu {', '.join(INDICES)})")
+        if self.indice not in INDICES_BAIL:
+            self.erreurs.append(f"Indice inconnu {self.indice!r} (attendu {', '.join(INDICES_BAIL)})")
         if self.methode not in METHODES:
             self.erreurs.append(f"Méthode inconnue {self.methode!r}")
         if self.periodicite_facturation not in PERIODICITES_FACTURATION:

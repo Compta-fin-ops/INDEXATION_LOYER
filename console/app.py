@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from indexation_loyer import calcul
-from indexation_loyer.baux import DECISIONS, INDICES, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL, est_gel
+from indexation_loyer.baux import DECISIONS, INDICES, INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, SANS_INDEXATION, TYPES_BAIL, est_gel
 
 from . import (__version__, comptes, db, depot, ecriture, editions, import_tableur, jetons, pieces, rapprochement as rp,
                referentiel, simulation)
@@ -40,7 +40,7 @@ TYPES = {
     "REVISION_NON_REPERCUTEE": "Révision non répercutée", "TERME_ECHU": "Abonnement à terme échu",
     "SANS_ABONNEMENT": "Bail sans abonnement", "ECHEANCE_MANQUANTE": "Échéance non facturée",
     "DOUBLON": "Abonnements en doublon", "IMPAYE": "Impayé", "MONTANT": "Montant à vérifier",
-    "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
+    "PRODUIT": "Produit de facturation", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
     "FACTURE_BROUILLON": "Facture en brouillon", "ABONNEMENT_BROUILLON": "Abonnement en brouillon",
     "PERIODICITE": "Périodicité différente", "ORPHELIN": "Abonnement sans bail",
     "INDICE_ATTENDU": "Indice attendu", "GEL": "Révision gelée", "FIN_BAIL": "Terme du bail", "DEMARRAGE": "Abonnement programmé",
@@ -435,7 +435,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     PERIODES = {"mois": "Mois en cours", "mois_suivant": "Mois prochain", "trimestre": "Trimestre à venir (3 prochains mois)",
                 "annee": "Année civile en cours", "annee_suivante": "Année civile suivante", "perso": "Période personnalisée"}
-    INDICES_DISPO = {"publie": "Indice publié", "attendu": "Indice pas encore publié"}
+    INDICES_DISPO = {"publie": "Indice publié", "attendu": "Indice pas encore publié", "fixe": "Sans indexation (loyer fixe)"}
 
     def bornes(periode: str, du: str, au: str) -> tuple[date | None, date | None]:
         j = jour()
@@ -530,9 +530,12 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 if mot and not any(mot in str(x or "").lower() for x in (dsr["nom"], dsr["code"], b["code"], b.get("locataire"), b.get("local"))):
                     continue
                 r = reindexation(sit)
-                if (debut or fin or indice) and r is None:
+                if indice == "fixe":                     # les baux à loyer fixe : ils n'ont pas de réindexation à montrer
+                    if b.get("indice") != SANS_INDEXATION or debut or fin:
+                        continue
+                elif (debut or fin or indice) and r is None:
                     continue
-                if indice and (r["publie"] or r["gel"]) != (indice == "publie"):
+                elif indice and (r["publie"] or r["gel"]) != (indice == "publie"):
                     continue
                 # dans une liste, l'état dit si la facturation suit le bail. Les factures impayées relèvent du recouvrement :
                 # elles se lisent sur la fiche du bail, pas ici, où elles noieraient le reste.
@@ -982,7 +985,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             request, page="baux", dossier=dossier, b=b, erreurs=erreurs, bail_id=bail_id, avertissement=avertissement,
             clients=clients, noms_clients={c["id"]: c["nom"] for c in clients},
             abonnements=[dict(r) for r in cx.execute("SELECT * FROM abonnements WHERE dossier=? ORDER BY customer_id, debut DESC", (dossier["code"],))],
-            choix={"type_bail": TYPES_BAIL, "periodicite": tuple(PERIODICITES_FACTURATION), "indice": INDICES,
+            choix={"type_bail": TYPES_BAIL, "periodicite": tuple(PERIODICITES_FACTURATION), "indice": INDICES_BAIL,
                    "methode": METHODES}), status_code=statut)
 
     def dossier_ou_404(code: str) -> dict:

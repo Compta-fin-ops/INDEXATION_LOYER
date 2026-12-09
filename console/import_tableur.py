@@ -14,7 +14,7 @@ import unicodedata
 from datetime import date, datetime
 
 from indexation_loyer import calcul
-from indexation_loyer.baux import INDICES, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL
+from indexation_loyer.baux import INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL
 
 from . import referentiel
 from .rapprochement import CODES_TVA
@@ -44,7 +44,7 @@ COLONNES = (
     ("Charges annuelles HT", "charges_annuelles", False, "Provision sur charges."),
     ("TVA (%)", "tva_pct", False, "Le nombre seul : " + ", ".join(f"{t:g}".replace(".", ",") for t in sorted(CODES_TVA, reverse=True)) + ". 20 par défaut."),
     ("Facturation", "periodicite", False, " / ".join(PERIODICITES_FACTURATION) + ". Mensuelle par défaut."),
-    ("Indice", "indice", False, " / ".join(INDICES) + ". ILC par défaut."),
+    ("Indice", "indice", False, " / ".join(INDICES_BAIL) + ". ILC par défaut. « Sans indexation » : loyer fixe, jamais révisé."),
     ("Trimestre de départ", "trimestre_base", False, "Celui que cite le bail, sous la forme 2023-T2. Vide : deux trimestres avant la prise d'effet, à confirmer."),
     ("Révision tous les (ans)", "periodicite_revision_ans", False, "1, 2 ou 3. 1 par défaut."),
     ("Méthode", "methode", False, " / ".join(METHODES) + ". Chaînée par défaut."),

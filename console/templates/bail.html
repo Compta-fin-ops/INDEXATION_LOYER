@@ -79,6 +79,7 @@
 {% if sit.bail.calcule %}
 <div class="carte" id="revisions">
   <h2>Révisions</h2>
+  {% if sit.bail.indice == 'Sans indexation' %}<p style="margin-top: 0"><span class="pastille info">Loyer fixe</span> Ce bail ne prévoit aucune indexation : son loyer n'est jamais révisé. L'abonnement Pennylane se renouvelle chaque année, pour douze mois, au même loyer.</p>{% endif %}
   <div class="defile"><table class="revisions">
     <thead><tr><th>N°</th><th>Date</th><th>Indice</th><th class="num">Coefficient</th><th class="num">Loyer avant</th><th class="num">Loyer retenu</th><th>État</th><th>Décision, commentaire, courrier envoyé le</th><th>Courrier</th></tr></thead>
     <tbody>

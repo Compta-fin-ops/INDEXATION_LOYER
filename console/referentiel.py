@@ -18,7 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from indexation_loyer import calcul, insee
-from indexation_loyer.baux import DECISIONS, INDICES, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL, Bail
+from indexation_loyer.baux import DECISIONS, INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, SANS_INDEXATION, TYPES_BAIL, Bail
 from indexation_loyer.periodes import Trimestre
 
 from .rapprochement import CODES_TVA, ECHEANCES_PAR_AN, UNITE
@@ -107,6 +107,8 @@ def vers_bail(ligne: dict, affichage: bool = False) -> Bail:
 def reviser(ligne: dict, indices: dict, decisions: dict[int, str], aujourdhui: date) -> tuple[Bail, list[calcul.LigneRevision]]:
     """Toutes les révisions du bail, des origines aux deux prochaines échéances."""
     bail = vers_bail(ligne)
+    if bail.indice == SANS_INDEXATION:                   # loyer fixe : le bail ne prévoit aucune révision
+        return bail, []
     horizon = _annees(aujourdhui, 2 * bail.periodicite_revision_ans)
     lignes = calcul.calculer(bail, indices, horizon=horizon, aujourdhui=aujourdhui,
                              decisions={(bail.id, n): d for n, d in decisions.items()})
@@ -156,7 +158,9 @@ def suivi_revisions(ligne: dict, indices: dict, lignes: list[calcul.LigneRevisio
     tri = lambda t: (t or "").replace("-", " ")
     entete = []
     base = indices.get((nom, ligne.get("trimestre_base")))
-    if ligne.get("trimestre_base"):
+    if nom == SANS_INDEXATION:
+        entete.append("Loyer fixe, sans clause d'indexation")
+    elif ligne.get("trimestre_base"):
         entete.append(f"{nom} {tri(ligne['trimestre_base'])}" + (f" : {_indice(base)}" if base is not None else ""))
     entete.append(f"Loyer de base : {par(float(ligne.get('loyer_initial_annuel') or 0))}")
     effet = _d(ligne.get("date_effet"))
@@ -249,7 +253,7 @@ def valider(champs: dict[str, str]) -> tuple[dict, list[str]]:
     if v["code"] and not re.fullmatch(r"[A-Za-z0-9_-]+", v["code"]):
         e.append("Code du bail : lettres sans accent, chiffres, tiret et souligné seulement.")
     for nom, permis in (("type_bail", TYPES_BAIL), ("periodicite", tuple(PERIODICITES_FACTURATION)),
-                        ("indice", INDICES), ("methode", METHODES)):
+                        ("indice", INDICES_BAIL), ("methode", METHODES)):
         v[nom] = t(nom) or permis[0]
         if v[nom] not in permis:
             e.append(f"{LIBELLES[nom]} : valeur inconnue « {v[nom]} ».")
@@ -307,6 +311,8 @@ def valider(champs: dict[str, str]) -> tuple[dict, list[str]]:
 
 def controler_indice_de_depart(valeurs: dict, indices: dict) -> str | None:
     """Avertissement, non bloquant : l'indice de départ (ou celui de la reprise) doit exister dans la série."""
+    if valeurs.get("indice") == SANS_INDEXATION:
+        return None
     cle = (valeurs.get("indice"), valeurs.get("reprise_trimestre") or valeurs.get("trimestre_base"))
     if cle[1] and cle not in indices:
         return (f"L'indice {cle[0]} du {cle[1]} est absent des séries relevées : aucune révision ne pourra être "

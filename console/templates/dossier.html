@@ -12,6 +12,20 @@
   {% if a.archives %}<p class="petit discret" style="margin: 12px 0 0">{{ a.archives | length }} bail/baux archivé(s), hors suivi :
     {% for b in a.archives %}<a href="/baux/{{ b.id }}">{{ b.code }} {{ b.locataire }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
+{% set p = a.produits %}{% if p and (p.lus or p.non_lus) %}
+<div class="carte" id="produits">
+  <h2>Produits de facturation</h2>
+  <p class="petit discret" style="margin-top: 0">Produits Pennylane portés par les lignes des abonnements en cours de cette société. La console ne lit pas le catalogue des produits : elle affiche leur numéro et le libellé de la ligne.</p>
+  <dl class="fiche">
+    {% for nature, titre in (('loyer', 'Loyer'), ('charges', 'Charges')) %}
+    <dt>{{ titre }}</dt><dd>{% for x in p[nature] %}produit n° {{ x.id }}{% if x.libelle %} <span class="discret">« {{ x.libelle }} »</span>{% endif %} · {{ x.baux }} bail/baux{% if not loop.last %}<br>{% endif %}{% else %}<span class="{{ 'negatif' if nature == 'loyer' and p.lus else 'discret' }}">aucun produit sur les lignes lues</span>{% endfor %}
+      {% if p[nature] | length > 1 %}<div class="discret petit">Plusieurs produits pour une même nature : à vérifier, sauf si c'est voulu.</div>{% endif %}</dd>
+    {% endfor %}
+    {% if p.sans %}<dt>Sans produit</dt><dd class="negatif">{{ p.sans }} ligne(s) de loyer ou de charges sans produit : voir l'état des baux concernés</dd>{% endif %}
+    {% if p.non_lus %}<dt>Non contrôlé</dt><dd class="discret">{{ p.non_lus }} abonnement(s) dont les lignes n'ont pas été lues : « Actualiser »</dd>{% endif %}
+  </dl>
+</div>
+{% endif %}
 <div class="carte">
   <h2>Éditions</h2>
   <p style="margin: 0 0 8px"><a class="fort" href="/dossiers/{{ d.code }}/situation-loyers.pdf">Situation des loyers à ce jour</a>, pour le gérant : loyers réindexés sur douze mois avec l'ancien et le nouveau loyer, réindexations à venir avec ou sans indice publié, chacune datée.</p>

@@ -18,7 +18,7 @@ def _script():
 
 def test_colonnes_et_listes_identiques_a_celles_de_l_import():
     from console.rapprochement import CODES_TVA
-    from indexation_loyer.baux import INDICES, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL
+    from indexation_loyer.baux import INDICES_BAIL as INDICES, METHODES, PERIODICITES_FACTURATION, TYPES_BAIL
     s = _script()
     assert list(s.COLONNES) == [(titre, obligatoire) for titre, _, obligatoire, _ in import_tableur.COLONNES]
     assert (s.TYPES_BAIL, s.INDICES, s.METHODES) == (tuple(TYPES_BAIL), tuple(INDICES), tuple(METHODES))
