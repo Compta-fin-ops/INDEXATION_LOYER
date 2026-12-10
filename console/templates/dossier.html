@@ -28,9 +28,11 @@
 {% endif %}
 {% set c = a.ibans %}{% if c and c.lus %}
 <div class="carte" id="ibans">
-  <h2>Coordonnées bancaires sur les factures</h2>
+  <h2>Paiement sur les factures</h2>
   <p class="petit discret" style="margin-top: 0">IBAN lus dans les textes des abonnements en cours de cette société : mention spéciale, texte libre, description, lignes. L'abonnement Pennylane n'a pas de champ IBAN : s'il n'est dans aucun texte, il vient du modèle de facture ou des réglages de Pennylane, que la console ne lit pas.</p>
   <dl class="fiche">
+    <dt>Moyen de paiement</dt><dd>{% for l, n in c.moyens %}{{ l }} · {{ n }} abonnement(s){% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
+    <dt>Conditions</dt><dd>{% for l, n in c.conditions %}{{ l }} · {{ n }} abonnement(s){% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
     {% for x in c.ibans %}<dt>{{ 'IBAN' if loop.first else 'Autre IBAN' }}</dt><dd{% if not loop.first %} class="negatif"{% endif %}>{{ x.iban }} · {{ x.baux }} abonnement(s)</dd>{% endfor %}
     {% if c.sans %}<dt>IBAN non lu</dt><dd class="{{ 'negatif' if c.ibans else 'discret' }}">{{ c.sans }} abonnement(s) dont les textes ne contiennent pas d'IBAN. Cela ne veut pas dire que leurs factures n'en portent pas : Pennylane peut l'imprimer de lui-même{{ '. Voir l’état des baux concernés' if c.ibans else '. À constater sur une facture dans Pennylane' }}</dd>{% endif %}
   </dl>

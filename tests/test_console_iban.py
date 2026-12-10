@@ -46,13 +46,13 @@ def test_sans_iban_dans_les_textes_la_console_le_dit(base):
     _, c, cx, _ = base(True, PARAMETRES)
     page = c.get("/baux/1/abonnement").text
     assert "Aucun IBAN dans les textes de l&#39;abonnement" in page and "modèle de facture n° 77, reconduit" in page
-    assert "Coordonnées bancaires sur les factures" in c.get("/dossiers/HALLES").text
+    assert "Paiement sur les factures" in c.get("/dossiers/HALLES").text
 
 
 def test_carte_de_la_societe(base):
     _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
     page = c.get("/dossiers/HALLES").text
-    assert "Coordonnées bancaires sur les factures" in page and IBAN + " · 1 abonnement(s)" in page
+    assert "Paiement sur les factures" in page and IBAN + " · 1 abonnement(s)" in page
 
 
 def test_iban_perdu_bloque_la_creation():
@@ -90,10 +90,65 @@ def test_synthese_des_iban_de_la_societe():
             self.courant = {"id": 100 + i, "parametres": {"mention": mention, "lignes": []}}
     sits = [S(1, IBAN), S(2, f"Compte {IBAN}"), S(3, AUTRE), S(4, "Suivi des révisions")]
     synthese = rp.controler_ibans({"code": "DEMO"}, sits)
-    assert synthese == {"ibans": [{"iban": IBAN, "baux": 2}, {"iban": AUTRE, "baux": 1}], "sans": 1, "lus": 4}
+    assert synthese == {"ibans": [{"iban": IBAN, "baux": 2}, {"iban": AUTRE, "baux": 1}], "sans": 1, "lus": 4,
+                        "moyens": [("non lu", 4)], "conditions": [("non lu", 4)]}
     assert [[(e.gravite, e.titre) for e in s.ecarts] for s in sits] == [
         [], [], [("info", "IBAN différent de celui des autres baux")],
         [("a_traiter", "IBAN absent des textes de l'abonnement, contrairement aux autres baux")]]
     # aucune société n'est signalée tant qu'aucun abonnement ne porte d'IBAN : il vient alors de Pennylane
     sans = [S(1, "Suivi"), S(2, "")]
     assert rp.controler_ibans({"code": "DEMO"}, sans)["ibans"] == [] and not any(s.ecarts for s in sans)
+
+
+# ------------------------------------------------------------------ conditions et moyen de paiement choisis à la création
+def test_choix_du_paiement_sur_la_page_de_creation(base):
+    _, c, cx, _ = base(True, PARAMETRES)                     # abonnement existant : 30 jours, prélèvement GoCardless
+    page = c.get("/baux/1/abonnement").text
+    corps = _corps(page, "billing_subscriptions")
+    assert (corps["payment_conditions"], corps["payment_method"]) == ("30_days", "gocardless_direct_debit")
+    assert "Conditions et moyen de paiement" in page and "repris de l’abonnement n°" in page
+    assert "Prélèvement GoCardless" in page and "Paiement différent" not in page
+    # choix sur la page : le corps change, le contrôle le dit, le formulaire de confirmation le porte
+    page = c.get("/baux/1/abonnement?conditions=upon_receipt&paiement=offline").text
+    corps = _corps(page, "billing_subscriptions")
+    assert (corps["payment_conditions"], corps["payment_method"]) == ("upon_receipt", "offline")
+    assert "Paiement différent de l&#39;abonnement existant" in page and "Moyen : prélèvement GoCardless → hors prélèvement" not in page and "moyen : prélèvement GoCardless → hors prélèvement" in page
+    assert 'name="paiement" value="offline"' in page and "choisi sur cette page" in page
+    # prélèvement SEPA du compte pro : ce que dit le schéma de Pennylane est rappelé
+    page = c.get("/baux/1/abonnement?paiement=pro_account_sepa_core").text
+    assert _corps(page, "billing_subscriptions")["payment_method"] == "pro_account_sepa_core"
+    assert "mandat SEPA Core" in page
+    # une valeur hors du schéma est ignorée : l'abonnement existant s'applique
+    corps = _corps(c.get("/baux/1/abonnement?paiement=cheque&conditions=90_days").text, "billing_subscriptions")
+    assert (corps["payment_conditions"], corps["payment_method"]) == ("30_days", "gocardless_direct_debit")
+
+
+def test_le_choix_doit_accompagner_la_confirmation(base):
+    import re
+    _, c, cx, _ = base(True, PARAMETRES)
+    page = c.get("/baux/1/abonnement?paiement=offline").text
+    empreinte = re.search(r'name="empreinte" value="([0-9a-f]+)"', page).group(1)
+    # sans le choix, le corps recalculé n'est plus celui affiché : la création est refusée
+    r = c.post("/baux/1/abonnement", data={"empreinte": empreinte, "confirmation": "B01"})
+    assert r.status_code == 409 and "La situation a changé" in r.text
+    r = c.post("/baux/1/abonnement", data={"empreinte": empreinte, "confirmation": "B01", "paiement": "offline"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    envoi = cx.execute("SELECT corps FROM envois ORDER BY id DESC LIMIT 1").fetchone()[0]
+    assert '"payment_method": "offline"' in envoi
+
+
+def test_reponse_de_pennylane_moyen_de_paiement():
+    donnees = {"invoice_lines": [{"raw_currency_unit_price": "100.00", "quantity": 1}]}
+    corps = {"mode": {"type": "finalized"}, "payment_method": "offline", "payment_conditions": "30_days", "customer_invoice_data": donnees}
+    rep = lambda **k: {"mode": "finalized", "customer_invoice_data": {"currency_amount_before_tax": "100.0"}, **k}
+    assert ecriture.verifier_reponse("abonnement", corps, rep(payment_method="offline", payment_conditions="30_days")).startswith("Conforme")
+    assert "moyen de paiement « prélèvement SEPA" in ecriture.verifier_reponse("abonnement", corps, rep(payment_method="pro_account_sepa_core"))
+    assert "conditions de paiement « à réception »" in ecriture.verifier_reponse("abonnement", corps, rep(payment_conditions="upon_receipt"))
+
+
+def test_synthese_des_paiements_de_la_societe(base):
+    _, c, cx, _ = base(True, PARAMETRES)
+    page = c.get("/dossiers/HALLES").text
+    assert "prélèvement GoCardless · 1 abonnement(s)" in page and "30 jours · 1 abonnement(s)" in page
+

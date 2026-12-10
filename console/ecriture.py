@@ -39,7 +39,8 @@ from datetime import date, datetime, timedelta
 
 from . import jetons, referentiel
 from .pennylane_api import BASE_V2
-from .rapprochement import CODES_TVA, INTERVALLE_MOIS, SituationBail, _d, _eur, _fr, decalage, iban_lisible, ibans
+from .rapprochement import (CODES_TVA, INTERVALLE_MOIS, LIBELLE_CONDITIONS, LIBELLE_PAIEMENT, SituationBail, _d, _eur, _fr,
+                             decalage, iban_lisible, ibans)
 
 MODE_IMPOSE = "awaiting_validation"          # le mode par défaut : brouillon de facture
 # les trois modes de Pennylane, dans les termes de son écran « Mode de finalisation »
@@ -238,7 +239,34 @@ def controler(sit: SituationBail, proposition: dict, dossier: dict, envois: list
     if (bail.get("statut_revision") or "").startswith("⚠"):
         c.append(Controle("Indice de la dernière révision publié", False,
                           "Indice attendu : le loyer facturé sera provisoire, un rappel sera dû.", bloquant=False))
-    return c + controles_reprise(proposition, bail)
+    return c + controles_paiement(proposition) + controles_reprise(proposition, bail)
+
+
+def controles_paiement(proposition: dict) -> list[Controle]:
+    """Conditions et moyen de paiement choisis sur la page de création, quand ils diffèrent de l'abonnement existant,
+    et ce que le schéma de Pennylane dit des prélèvements. Rien de bloquant : c'est un choix du valideur."""
+    corps, c = proposition["corps"], []
+    choisi, avant = proposition.get("paiement_choisi") or {}, proposition.get("paiement_existant") or {}
+    methode = corps.get("payment_method")
+    if choisi:
+        morceaux = []
+        for k, v in choisi.items():
+            libelles = LIBELLE_CONDITIONS if k == "conditions" else LIBELLE_PAIEMENT
+            ancien = libelles.get(avant.get(k), avant.get(k)) if avant.get(k) else "aucun abonnement existant"
+            morceaux.append(f"{'conditions' if k == 'conditions' else 'moyen'} : {ancien} → {libelles[v]}")
+        c.append(Controle("Paiement différent de l'abonnement existant", False,
+                          (lambda t: t[:1].upper() + t[1:])(" ; ".join(morceaux)) + ". Choix fait sur cette page.", bloquant=False))
+    if methode == "pro_account_sepa_core":
+        c.append(Controle("Prélèvement SEPA du compte pro Pennylane", False,
+                          "Selon le schéma de Pennylane, le client doit avoir une adresse électronique, sauf mandat SEPA Core "
+                          "déjà actif ou demande de mandat en cours. La console ne lit pas les mandats : vérifier celui du locataire "
+                          "dans Pennylane avant de créer." + ("" if proposition.get("courriel_client") else
+                          " Aucune adresse électronique connue pour ce client à la dernière lecture."), bloquant=False))
+    elif methode == "gocardless_direct_debit":
+        c.append(Controle("Prélèvement GoCardless", False,
+                          "Selon le schéma de Pennylane, chaque occurrence prélève le client par GoCardless, ce qui suppose un compte "
+                          "GoCardless configuré. La console ne le lit pas, ni les mandats : à vérifier dans Pennylane.", bloquant=False))
+    return c
 
 
 def controles_reprise(proposition: dict, bail: dict) -> list[Controle]:
@@ -248,9 +276,10 @@ def controles_reprise(proposition: dict, bail: dict) -> list[Controle]:
     if not r:
         return []
     c = [Controle(f"Paramètres repris de l'abonnement n° {r['abonnement']}", True,
-                  " · ".join(x for x in (f"paiement {r['conditions']}" if r["conditions"] else "", r["paiement"],
+                  (" · ".join(x for x in (f"paiement {r['conditions']}" if r["conditions"] else "", r["paiement"],
                                          f"modèle de facture n° {r['modele_facture']}" if r["modele_facture"] else "") if x)
-                  or "Aucun paramètre lu sur cet abonnement.", bloquant=False)]
+                  or "Aucun paramètre lu sur cet abonnement.") + (" Paiement remplacé par le choix fait sur cette page."
+                                                                   if proposition.get("paiement_choisi") else ""), bloquant=False)]
     if r["lignes"]:
         c.append(Controle("Lignes recopiées, seul le loyer change", True, " ; ".join(
             f"« {d['label']} » {_eur(d['ancien'])} → {_eur(d['nouveau'])}" if d["role"] == "loyer" else
@@ -268,7 +297,7 @@ def controles_reprise(proposition: dict, bail: dict) -> list[Controle]:
         c.append(Controle("TVA de la ligne de loyer conforme au bail", False,
                           f"L'abonnement facture le loyer au code {r['tva_loyer']}, le bail prévoit {attendue}. "
                           "La création reprend le code de l'abonnement : corriger l'un ou l'autre.", bloquant=False))
-    if r["prelevement"]:
+    if r["prelevement"] and not proposition.get("paiement_choisi"):
         c.append(Controle("Mode de paiement reconduit", True,
                           f"{r['paiement'].capitalize()}, comme sur l'abonnement n° {r['abonnement']}.", bloquant=False))
     if r.get("mention_remplacee"):
@@ -321,6 +350,13 @@ def verifier_reponse(nature: str, corps: dict, reponse: dict | None) -> str:
         if recu and demande and recu != demande:
             return (f"ÉCART : montant conforme, mais Pennylane a créé l'abonnement en mode « {MODES_FINALISATION.get(recu, recu).lower()} » "
                     f"pour « {MODES_FINALISATION.get(demande, demande).lower()} » demandé. À corriger dans Pennylane.")
+    if nature != "facture":
+        for champ, libelles, nom in (("payment_method", LIBELLE_PAIEMENT, "le moyen de paiement"),
+                                     ("payment_conditions", LIBELLE_CONDITIONS, "les conditions de paiement")):
+            envoye, retenu = corps.get(champ), (reponse or {}).get(champ)
+            if envoye and retenu and retenu != envoye:
+                return (f"ÉCART : montant conforme, mais Pennylane a retenu {nom} « {libelles.get(retenu, retenu)} » "
+                        f"pour « {libelles.get(envoye, envoye)} » demandé. À corriger dans Pennylane.")
     envoyees = corps if nature == "facture" else corps.get("customer_invoice_data") or {}
     demande, recu = envoyees.get("customer_invoice_template_id"), (donnees.get("customer_invoice_template") or {}).get("id")
     if demande and recu and int(recu) != int(demande):

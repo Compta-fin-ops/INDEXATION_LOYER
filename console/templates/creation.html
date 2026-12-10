@@ -18,7 +18,8 @@
       <dt>Mode de finalisation</dt><dd class="fort">{{ MODES_FINALISATION[prop.mode] }}</dd>
       {% if prop.mode == 'email' %}<dt>Destinataires</dt><dd>{% if prop.destinataires %}{{ prop.destinataires | join(', ') }} <span class="discret petit">(repris de l'abonnement existant)</span>{% elif prop.courriel_client %}{{ prop.courriel_client }} <span class="discret petit">(fiche du client dans Pennylane, d'après la dernière lecture)</span>{% else %}<span class="negatif">ceux de la fiche du client dans Pennylane, inconnus de la console</span>{% endif %}</dd>{% endif %}
       <dt>Client Pennylane</dt><dd>{{ prop.corps.customer_id or '—' }}</dd>
-      <dt>Paiement</dt><dd>{{ CONDITIONS.get(prop.corps.payment_conditions, prop.corps.payment_conditions) }} · {{ PAIEMENTS.get(prop.corps.payment_method, prop.corps.payment_method) }}</dd>
+      <dt>Paiement</dt><dd class="fort">{{ CONDITIONS.get(prop.corps.payment_conditions, prop.corps.payment_conditions) }} · {{ PAIEMENTS.get(prop.corps.payment_method, prop.corps.payment_method) }}
+        <span class="discret petit" style="font-weight: normal">({{ 'choisi sur cette page' if prop.paiement_choisi else ('repris de l’abonnement n° ' ~ prop.reprise.abonnement if prop.reprise else 'réglage par défaut') }} · <a href="#paiement">changer</a>)</span></dd>
       {% if prop.reprise %}<dt>Modèle</dt><dd>abonnement n° {{ prop.reprise.abonnement }} : {{ 'paramètres et lignes repris' if prop.reprise.lignes else 'paramètres repris, lignes reconstruites d’après le bail' }}</dd>{% endif %}
     </dl>
     <p class="discret petit" style="margin: 12px 0 0">{{ prop.note }}.</p>
@@ -38,6 +39,21 @@
     </ul>
   </div>
 </div>
+<div class="carte" id="paiement">
+  <h2>Conditions et moyen de paiement</h2>
+  <p class="petit discret" style="margin-top: 0">Les deux réglages de paiement que l'abonnement Pennylane accepte. Par défaut, ceux de l'abonnement existant du locataire. Un changement se fait ici, pour cet abonnement, puis se reconduit de lui-même aux périodes suivantes.</p>
+  <form method="get" action="/baux/{{ sit.bail.id }}/abonnement#paiement" class="filtres">
+    <label>Conditions de paiement<select name="conditions">
+      {% for k, v in CONDITIONS.items() %}<option value="{{ k }}"{{ ' selected' if k == prop.corps.payment_conditions }}>{{ v }}{{ ' (abonnement existant)' if prop.paiement_existant and k == prop.paiement_existant.conditions }}</option>{% endfor %}
+    </select></label>
+    <label>Moyen de paiement<select name="paiement">
+      {% for k, v in PAIEMENTS.items() %}<option value="{{ k }}"{{ ' selected' if k == prop.corps.payment_method }}>{{ v }}{{ ' (abonnement existant)' if prop.paiement_existant and k == prop.paiement_existant.paiement }}</option>{% endfor %}
+    </select></label>
+    <button type="submit">Appliquer</button>
+    {% if prop.paiement_choisi %}<a href="/baux/{{ sit.bail.id }}/abonnement#paiement">Revenir à l'abonnement existant</a>{% endif %}
+  </form>
+  <p class="petit discret" style="margin: 8px 0 0">« Hors prélèvement » : le locataire paie de lui-même, virement ou chèque. Les deux prélèvements supposent un mandat du locataire dans Pennylane, que la console ne lit pas. L'abonnement Pennylane n'a pas de champ pour choisir le compte bancaire ou l'IBAN imprimé sur la facture.</p>
+</div>
 <div class="carte">
   <h2>Corps exact de la requête</h2>
   <pre>POST /api/external/v2/billing_subscriptions
@@ -49,6 +65,7 @@
   {% if possible %}
   <form method="post" action="/baux/{{ sit.bail.id }}/abonnement" class="confirmation">
     <input type="hidden" name="empreinte" value="{{ empreinte }}">
+    {% for k, v in choix.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
     <label>Pour confirmer, saisir le code du bail <span class="fort">{{ sit.bail.code }}</span>
       <input type="text" name="confirmation" autocomplete="off" required></label>
     <button type="submit" class="principal">{{ 'Simuler la création' if sans_appel else 'Créer l’abonnement dans Pennylane' }}{% if prop.mode != 'awaiting_validation' %} · {{ 'factures finalisées et envoyées' if prop.mode == 'email' else 'factures finalisées' }}, sans relecture{% endif %}</button>

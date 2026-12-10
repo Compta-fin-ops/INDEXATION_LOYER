@@ -1466,13 +1466,14 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             return []
         return depot.synchroniser(cx, ClientReel(variables), codes, source="pennylane")
 
-    def preparer(bail_id: int):
-        """(analyse du dossier, situation du bail, proposition au mode de finalisation de la société, contrôles)."""
+    def preparer(bail_id: int, choix: dict | None = None):
+        """(analyse du dossier, situation du bail, proposition au mode de finalisation de la société, contrôles).
+        `choix` : conditions et moyen de paiement choisis sur la page de création, à défaut ceux de l'abonnement existant."""
         a = analyses(bail_actif(bail_id)["dossier"])[0]
-        return preparer_situation(a, next(x for x in a["situations"] if x.bail["id"] == bail_id))
+        return preparer_situation(a, next(x for x in a["situations"] if x.bail["id"] == bail_id), choix)
 
-    def preparer_situation(a: dict, sit):
-        prop = rp.proposer_abonnement(sit.bail, sit.courant, jour(), None, sit.courant or sit.dernier_termine)
+    def preparer_situation(a: dict, sit, choix: dict | None = None):
+        prop = rp.proposer_abonnement(sit.bail, sit.courant, jour(), None, sit.courant or sit.dernier_termine, choix)
         modele = sit.courant or sit.dernier_termine or {}
         prop["mode"] = ecriture.mode_du_dossier(a["dossier"])
         prop["destinataires"] = (modele.get("parametres") or {}).get("destinataires") or []
@@ -1509,7 +1510,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return a, sit, prop, controles, simule
 
     def executer(bail_id: int, nature: str, empreinte: str, confirmation: str | None = None, relire: bool = True,
-                 lot: str = "") -> dict:
+                 lot: str = "", choix: dict | None = None) -> dict:
         """Crée UN abonnement ou UNE facture de rappel, après tous les contrôles. Seul chemin vers l'écriture,
         emprunté par la création unitaire comme par chaque ligne d'un lot.
 
@@ -1525,7 +1526,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         if nature == "facture":
             a, sit, prop, controles, simule = preparer_rappel(bail_id)
         else:
-            a, sit, prop, controles = preparer(bail_id)
+            a, sit, prop, controles = preparer(bail_id, choix)
             simule = sans_appel(code_dossier)
         if prop is None or empreinte != ecriture.empreinte(prop["corps"]):
             return refus("La situation a changé depuis l'affichage : relire la proposition avant de confirmer.", 409)
@@ -1594,25 +1595,29 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                            "statut_lu": objet["statut"] if objet else None})
         return sortie
 
-    def page_creation(request: Request, bail_id: int, erreur: str = "", statut: int = 200):
-        a, sit, prop, controles = preparer(bail_id)
+    def page_creation(request: Request, bail_id: int, erreur: str = "", statut: int = 200, choix: dict | None = None):
+        a, sit, prop, controles = preparer(bail_id, choix)
         return gabarits.TemplateResponse(request, "creation.html", contexte(
             request, page="baux", a=a, sit=sit, prop=prop, controles=controles, erreur=erreur,
             bloquants=envois_bloquants(sit, prop, sans_appel(a["dossier"]["code"])),
             possible=ecriture.envoi_possible(controles), empreinte=ecriture.empreinte(prop["corps"]),
-            sans_appel=sans_appel(a["dossier"]["code"]),
+            sans_appel=sans_appel(a["dossier"]["code"]), choix=choix or {},
             corps=json.dumps(prop["corps"], ensure_ascii=False, indent=2)), status_code=statut)
+
+    def lire_choix(champs) -> dict:
+        return rp.choix_paiement(champs.get("conditions"), champs.get("paiement"))
 
     @app.get("/baux/{bail_id}/abonnement", response_class=HTMLResponse)
     def creation(request: Request, bail_id: int):
-        return page_creation(request, bail_id)
+        return page_creation(request, bail_id, choix=lire_choix(request.query_params))
 
     @app.post("/baux/{bail_id}/abonnement")
     async def creer(request: Request, bail_id: int):
         champs = await formulaire(request)
-        r = executer(bail_id, "abonnement", champs.get("empreinte", ""), champs.get("confirmation", ""))
+        choix = lire_choix(champs)
+        r = executer(bail_id, "abonnement", champs.get("empreinte", ""), champs.get("confirmation", ""), choix=choix)
         if r["envoi"] is None or r["statut"] == 403:
-            return page_creation(request, bail_id, r["erreur"], r["statut"])
+            return page_creation(request, bail_id, r["erreur"], r["statut"], choix)
         return RedirectResponse(f"/envois/{r['envoi']}", status_code=303)
 
     # ------------------------------------------------ facture de rappel, en brouillon

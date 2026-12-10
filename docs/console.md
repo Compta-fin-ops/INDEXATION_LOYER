@@ -489,7 +489,7 @@ les paramètres de l'abonnement en cours (à défaut du dernier terminé) et ses
 
 | Élément | Nouvel abonnement | Facture de rappel |
 |---|---|---|
-| Conditions et mode de paiement | Repris | Conditions reprises : elles fixent l'échéance |
+| Conditions et moyen de paiement | Repris, modifiables sur la page de création | Conditions reprises : elles fixent l'échéance |
 | Modèle de facture, langue, devise, texte libre | Repris | Repris |
 | Libellé, objet, description | Repris | Propres au rappel |
 | Lignes | Recopiées à l'identique, produit compris ; seul le prix de la ligne de loyer change | Une ligne, avec l'unité, la TVA et le produit de la ligne de loyer |
@@ -502,6 +502,26 @@ ligne de charges ; la plus forte des autres est le loyer ; toute autre ligne est
 signalée. Quand la console ne peut pas désigner la ligne de loyer avec certitude (lignes non lues, aucune
 ligne égale à la provision du bail, remise, quantité différente de 1), elle ne recopie pas les lignes : elle
 construit les siennes d'après le bail et l'écrit dans les contrôles. Une remise n'est jamais reconduite.
+
+### Conditions et moyen de paiement
+
+L'abonnement Pennylane accepte deux réglages de paiement, et deux seulement :
+
+| Champ | Valeurs possibles |
+|---|---|
+| Conditions de paiement (`payment_conditions`) | à réception, 7, 15, 30 jours, 30 jours fin de mois, 45 jours, 45 jours fin de mois, 60 jours |
+| Moyen de paiement (`payment_method`) | hors prélèvement (`offline` : le locataire paie de lui-même), prélèvement GoCardless, prélèvement SEPA du compte pro Pennylane |
+
+Par défaut, la création reprend ceux de l'abonnement existant du locataire. La carte « Conditions et moyen de
+paiement » de la page de création permet d'en choisir d'autres pour cet abonnement ; le choix fait partie du
+corps affiché et de son empreinte, et se reconduit de lui-même aux périodes suivantes puisque l'abonnement
+créé devient le modèle. Un choix différent de l'abonnement existant est signalé dans les contrôles, sans
+bloquer. Pour un prélèvement, les contrôles rappellent ce que dit le schéma : le prélèvement SEPA du compte
+pro suppose une adresse électronique du client, sauf mandat SEPA Core déjà actif ou demandé. La console ne
+lit pas les mandats. La création en lot reprend toujours l'abonnement existant.
+
+Après la création, le journal signale un écart si Pennylane a retenu d'autres conditions ou un autre moyen que
+ceux envoyés.
 
 ### Les coordonnées bancaires (IBAN)
 
@@ -528,8 +548,8 @@ Les contrôles de la page de création :
 Après la création, la vérification du journal signale un écart si Pennylane a retenu un autre modèle de
 facture que celui demandé, ou si l'IBAN envoyé n'est pas dans les textes renvoyés.
 
-L'onglet « Baux » d'une société affiche, dans « Coordonnées bancaires sur les factures », les IBAN lus sur les
-abonnements en cours et le nombre d'abonnements qui portent chacun.
+L'onglet « Baux » d'une société affiche, dans « Paiement sur les factures », les moyens et conditions de paiement
+des abonnements en cours, les IBAN lus et le nombre d'abonnements qui portent chacun.
 
 | Constat sur l'abonnement en cours d'un bail | Gravité |
 |---|---|

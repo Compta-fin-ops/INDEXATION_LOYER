@@ -560,8 +560,18 @@ def controler_ibans(dossier: dict, situations: list) -> dict:
             e("info", "IBAN différent de celui des autres baux",
               f"L'abonnement n° {s.courant['id']} porte {iban_lisible(autres[0])}, contre {iban_lisible(principal)} "
               f"pour {usage[principal]} abonnement(s) de la société.", "Vérifier l'IBAN porté sur les factures de ce locataire")
+    compter = lambda cle, libelles: sorted(((libelles.get(v, v or "non lu"), n) for v, n in
+                                           _compte((s.courant.get("parametres") or {}).get(cle) for s, _ in lus).items()), key=lambda x: -x[1])
     return {"ibans": [{"iban": iban_lisible(i), "baux": k} for i, k in sorted(usage.items(), key=lambda x: -x[1])],
-            "sans": sum(1 for _, t in lus if not t), "lus": len(lus)}
+            "sans": sum(1 for _, t in lus if not t), "lus": len(lus),
+            "moyens": compter("paiement", LIBELLE_PAIEMENT), "conditions": compter("conditions", LIBELLE_CONDITIONS)}
+
+
+def _compte(valeurs) -> dict:
+    sortie: dict = {}
+    for v in valeurs:
+        sortie[v] = sortie.get(v, 0) + 1
+    return sortie
 
 
 def reference_rappel(bail: dict, revision: date) -> str:
@@ -706,8 +716,15 @@ def libelle_abonnement(bail: dict, debut: date, dernier: date | None, revise_le:
     return " – ".join(x for x in (f"Loyer {bail.get('code') or ''}".strip(), local, periode, regle) if x)[:100]
 
 
+def choix_paiement(conditions: str | None, methode: str | None) -> dict:
+    """Conditions et moyen de paiement choisis sur la page de création, réduits aux valeurs du schéma Pennylane ;
+    une valeur inconnue est ignorée (l'abonnement existant s'applique alors)."""
+    return {k: v for k, v in (("conditions", conditions), ("paiement", methode))
+            if v and v in (LIBELLE_CONDITIONS if k == "conditions" else LIBELLE_PAIEMENT)}
+
+
 def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, reglages: dict | None = None,
-                        modele: dict | None = None) -> dict:
+                        modele: dict | None = None, choix: dict | None = None) -> dict:
     """Corps de POST /billing_subscriptions pour la période allant jusqu'à la prochaine révision.
 
     `modele` : abonnement existant dont la proposition reprend les paramètres (conditions et mode de paiement,
@@ -786,8 +803,8 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
                                     revise_le if periode_revisee else None, fixe),
         "start": debut.isoformat(),
         "mode": {"type": reglages.get("mode", "awaiting_validation")},
-        "payment_conditions": p.get("conditions") or reglages.get("payment_conditions", "upon_receipt"),
-        "payment_method": p.get("paiement") or reglages.get("payment_method", "offline"),
+        "payment_conditions": (choix or {}).get("conditions") or p.get("conditions") or reglages.get("payment_conditions", "upon_receipt"),
+        "payment_method": (choix or {}).get("paiement") or p.get("paiement") or reglages.get("payment_method", "offline"),
         "recurring_rule": regle,
         "customer_invoice_data": donnees,
     }
@@ -795,6 +812,8 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     return {"corps": corps, "debut": debut.isoformat(), "occurrences": count,
             "derniere_occurrence": dernier.isoformat() if dernier else None,
             "reprise": _reprise(modele, repris, mention, corps, reportees),
+            "paiement_choisi": {k: v for k, v in (choix or {}).items() if v != p.get(k)},
+            "paiement_existant": {"conditions": p.get("conditions") or "", "paiement": p.get("paiement") or ""} if modele else None,
             "envoyable": bail.get("customer_id") is not None and tva is not None, "tva_connue": tva is not None,
             "loyer_connu": loyer_connu, "periode_revisee": periode_revisee, "loyer_annuel": loyer,
             "date_revision": revise_le.isoformat() if periode_revisee and revise_le else None,
