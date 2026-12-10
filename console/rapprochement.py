@@ -552,9 +552,9 @@ def controler_ibans(dossier: dict, situations: list) -> dict:
             type="IBAN", gravite=gravite, dossier=dossier["code"], titre=titre, detail=detail, action=action,
             bail_id=b["id"], bail_code=b.get("code", ""), locataire=b.get("locataire", ""), abonnement_id=s.courant["id"]))
         if principal and not trouves:
-            e("a_traiter", "Abonnement sans IBAN, contrairement aux autres baux",
-              f"Les textes de l'abonnement n° {s.courant['id']} ne portent aucun IBAN, alors que {usage[principal]} autre(s) "
-              f"abonnement(s) de la société portent {iban_lisible(principal)}.", "Vérifier une facture de ce locataire dans Pennylane")
+            e("a_traiter", "IBAN absent des textes de l'abonnement, contrairement aux autres baux",
+              f"Les textes de l'abonnement n° {s.courant['id']} ne contiennent aucun IBAN (cela ne dit pas que la facture n'en porte pas : Pennylane peut l'imprimer de lui-même), alors que {usage[principal]} autre(s) "
+              f"abonnement(s) de la société portent {iban_lisible(principal)}.", "Ouvrir une facture de ce locataire dans Pennylane : l'IBAN y figure-t-il ?")
         autres = [i for i in trouves if i != principal and usage[principal] > usage[i]]
         if autres:
             e("info", "IBAN différent de celui des autres baux",

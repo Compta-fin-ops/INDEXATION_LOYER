@@ -93,7 +93,7 @@ def test_synthese_des_iban_de_la_societe():
     assert synthese == {"ibans": [{"iban": IBAN, "baux": 2}, {"iban": AUTRE, "baux": 1}], "sans": 1, "lus": 4}
     assert [[(e.gravite, e.titre) for e in s.ecarts] for s in sits] == [
         [], [], [("info", "IBAN différent de celui des autres baux")],
-        [("a_traiter", "Abonnement sans IBAN, contrairement aux autres baux")]]
+        [("a_traiter", "IBAN absent des textes de l'abonnement, contrairement aux autres baux")]]
     # aucune société n'est signalée tant qu'aucun abonnement ne porte d'IBAN : il vient alors de Pennylane
     sans = [S(1, "Suivi"), S(2, "")]
     assert rp.controler_ibans({"code": "DEMO"}, sans)["ibans"] == [] and not any(s.ecarts for s in sans)

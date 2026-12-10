@@ -533,7 +533,7 @@ abonnements en cours et le nombre d'abonnements qui portent chacun.
 
 | Constat sur l'abonnement en cours d'un bail | Gravité |
 |---|---|
-| Aucun IBAN dans ses textes, alors que d'autres abonnements de la société en portent un | À traiter |
+| Aucun IBAN dans ses textes, alors que d'autres abonnements de la société en portent un (« IBAN non lu » : la facture peut en porter un, imprimé par Pennylane) | À traiter |
 | IBAN différent de celui que porte la majorité des abonnements de la société | Information |
 
 Un IBAN est reconnu à sa longueur et à sa clé de contrôle : un numéro de TVA ou de contrat n'est pas pris pour
