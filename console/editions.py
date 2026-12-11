@@ -14,6 +14,8 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from indexation_loyer import charte
 from indexation_loyer.baux import est_gel
 
+from . import garantie
+
 
 def _xml(texte) -> str:
     """Texte saisi ou lu dans Pennylane vers le balisage des paragraphes : rien n'y est interprété."""
@@ -183,7 +185,7 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
     gras_droite = ParagraphStyle("gd", parent=droite, fontName=charte.CHIFFRES_GRAS)
     titre = ParagraphStyle("t", parent=charte.TITRE_1, spaceAfter=2)
     sous_titre = ParagraphStyle("st", parent=charte.CORPS, textColor=charte.GRIS, spaceAfter=8)
-    section = ParagraphStyle("s", parent=charte.TITRE_2, fontSize=11, leading=14, spaceBefore=12, spaceAfter=5)
+    section = ParagraphStyle("s", parent=charte.TITRE_2, fontSize=11, leading=14, spaceBefore=12, spaceAfter=5, keepWithNext=1)
 
     largeur = landscape(A4)[0]
     tampon = io.BytesIO()
@@ -265,6 +267,30 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
                 "loyer fixe, sans indexation" if x["bail"].get("indice") == "Sans indexation" else "non déterminée")
             corps.append([*bail(x["bail"]), Paragraph(_eur(x["loyer"]), droite), Paragraph(prochaine, base)])
         t = Table(corps, colWidths=[13 * mm, 100 * mm, 30 * mm, 126 * mm], repeatRows=1)
+        t.setStyle(style)
+        el.append(t)
+
+    depots = [(x["bail"], garantie.situation(x["bail"])) for x in [*groupes["revises"], *groupes["connus"], *groupes["attente"], *groupes["autres"]]]
+    vus, depots_uniques = set(), []
+    for b, s in depots:                                  # un bail peut figurer dans deux groupes
+        if s and b.get("id", b.get("code")) not in vus:
+            vus.add(b.get("id", b.get("code")))
+            depots_uniques.append((b, s))
+    if depots_uniques:
+        depots_uniques.sort(key=lambda x: x[0].get("code") or "")
+        el.append(Paragraph(f"5. Dépôts de garantie : {len(depots_uniques)}", section))
+        corps = [en(["Bail", "Locataire et local", "Prévu au bail", "Règle", "Détenu", "Dû au loyer en vigueur", "À appeler ou à restituer",
+                     "Prochaine révision"])]
+        for b, s in depots_uniques:
+            ecart = ("—" if s["ecart"] is None else "" if not s["ecart"] else
+                     charte.ecart(("complément " if s["ecart"] > 0 else "à restituer ") + _eur(abs(s["ecart"])), False))
+            prochain = (f"au {date.fromisoformat(s['prochain']['date']):%d/%m/%Y} : porté à {_eur(s['prochain']['du'])}"
+                        if s["prochain"] else "")
+            corps.append([*bail(b), Paragraph(garantie.mois_lisible(s["mois"]), base),
+                          Paragraph({"non": "fixe", "hausse": "à la hausse", "hausse_baisse": "hausse et baisse"}.get(s["regle"], s["regle"]), base),
+                          Paragraph(_eur(s["detenu"]) if s["detenu"] is not None else "non renseigné", droite),
+                          Paragraph(_eur(s["du"]), gras_droite), Paragraph(ecart, droite), Paragraph(prochain, petit)])
+        t = Table(corps, colWidths=[13 * mm, 70 * mm, 22 * mm, 24 * mm, 26 * mm, 30 * mm, 36 * mm, 48 * mm], repeatRows=1)
         t.setStyle(style)
         el.append(t)
 

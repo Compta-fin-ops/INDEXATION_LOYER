@@ -165,18 +165,21 @@ ECHELLES = (1.0, 0.96, 0.92, 0.88, 0.84, 0.8)   # 10 pt au départ, jamais sous 
 
 
 def generer_un(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict | None = None,
-               aujourdhui: date | None = None) -> Path:
+               aujourdhui: date | None = None, depot: dict | None = None) -> Path:
     """Le courrier d'une révision, sur une seule page : s'il déborde, il est recomposé un peu plus petit, jusqu'à
-    tenir. À la plus petite échelle, il sort tel quel, sur deux pages s'il le faut."""
+    tenir. À la plus petite échelle, il sort tel quel, sur deux pages s'il le faut.
+
+    `depot` : ce que la révision change au dépôt de garantie ({mois, apres, ecart}), si le bail le réajuste."""
     modele = modele or charger_modele()
     aujourdhui = aujourdhui or date.today()
     for k in ECHELLES:
-        if _composer(societe, bail, l, chemin, modele, aujourdhui, k) <= 1:
+        if _composer(societe, bail, l, chemin, modele, aujourdhui, k, depot) <= 1:
             break
     return chemin
 
 
-def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict, aujourdhui: date, k: float) -> int:
+def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Path, modele: dict, aujourdhui: date, k: float,
+              depot: dict | None = None) -> int:
     """Compose le courrier à l'échelle `k` et retourne son nombre de pages."""
     v = valeurs_courrier(societe, bail, l)
     st = _styles(k)
@@ -257,6 +260,11 @@ def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pat
         if not gel and avant["ttc"] != apres["ttc"] and modele.get("virement"):
             suite = modele.get("rappel_baisse" if apres["ttc"] < avant["ttc"] else "rappel_hausse", "")
             el.append(Paragraph((modele["virement"] + (" " + suite if suite else "")).format(**vx), st["base"]))
+        if depot and not gel and modele.get("depot_hausse"):
+            # seul le montant à verser ou à restituer est chiffré : l'ancien dépôt n'est pas cité, pour éviter une confusion
+            texte = modele["depot_hausse" if depot["ecart"] > 0 else "depot_baisse"]
+            el.append(Paragraph(texte.format(mois=f"{float(depot['mois']):g}".replace(".", ","), depot_nouveau=_eur(depot["apres"]),
+                                             depot_ecart=_eur(abs(depot["ecart"]))), st["base"]))
     el += [Paragraph(modele["cloture"], st["base"]), Spacer(1, 8 * mm * k),
            Paragraph(f"{vx['signataire']}<br/>{vx['qualite']}, {_xml(societe.nom)}", st["droite"])]
     chemin.parent.mkdir(parents=True, exist_ok=True)

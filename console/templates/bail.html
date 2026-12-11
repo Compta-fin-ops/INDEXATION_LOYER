@@ -63,6 +63,32 @@
     {% if sit.suivant %}<p class="petit" style="margin-bottom: 0"><span class="pastille ok">Période suivante créée</span> n° {{ sit.suivant.id }}, à partir du {{ sit.suivant.debut | date_fr }}, {{ sit.suivant.montant_ht | eur2 }} par occurrence.</p>{% endif %}
   </div>
 </div>
+{% if depot or not sit.bail.archive %}
+<div class="carte" id="depot">
+  <h2>Dépôt de garantie</h2>
+  {% if depot %}
+  <dl class="fiche">
+    <dt>Prévu au bail</dt><dd>{% if depot.mois is not none %}{{ ('%g' | format(depot.mois)) | replace('.', ',') }} mois de loyer hors taxes et hors charges{% if depot.initial is not none %} <span class="discret">({{ depot.initial | eur2 }} au loyer initial)</span>{% endif %}{% else %}<span class="discret">nombre de mois non renseigné</span>{% endif %}</dd>
+    <dt>Règle</dt><dd>{{ depot.libelle_regle }}</dd>
+    <dt>Dû au loyer en vigueur</dt><dd class="fort">{{ depot.du | eur2 if depot.du is not none else '—' }}</dd>
+    <dt>Détenu</dt><dd>{% if depot.detenu is not none %}{{ depot.detenu | eur2 }}{% if depot.detenu_le %} <span class="discret">au {{ depot.detenu_le | date_fr }}</span>{% endif %}{% else %}<span class="negatif">non renseigné</span>{% endif %}</dd>
+    {% if depot.ecart %}<dt>{{ 'Complément à appeler' if depot.ecart > 0 else 'À restituer' }}</dt><dd class="negatif fort">{{ depot.ecart | abs | eur2 }}</dd>{% endif %}
+    {% if depot.prochain %}<dt>À la révision du {{ depot.prochain.date | date_fr }}</dt><dd>porté à {{ depot.prochain.du | eur2 }}, soit {{ 'un complément de ' if depot.prochain.ecart > 0 else 'une restitution de ' }}{{ depot.prochain.ecart | abs | eur2 }} <span class="discret">: le courrier de réindexation le dira au locataire</span></dd>{% endif %}
+  </dl>
+  {% if depot.deux_termes %}<p class="petit discret" style="margin: 10px 0 0">Dépôt supérieur à deux termes de loyer ({{ ('%g' | format(depot.mois)) | replace('.', ',') }} mois pour une facturation {{ sit.bail.periodicite | lower }}). Pour un bail commercial, l'article L.145-40 du code de commerce fait porter intérêt au profit du locataire sur les loyers payés d'avance, même à titre de garantie, au-delà de deux termes. À apprécier selon le bail ; la console ne calcule pas ces intérêts.</p>{% endif %}
+  {% if not sit.bail.archive %}
+  <form method="post" action="/baux/{{ sit.bail.id }}/depot" class="filtres" style="margin: 14px 0 0">
+    <label>Mouvement<select name="sens"><option value="versement"{{ ' selected' if not depot.ecart or depot.ecart > 0 }}>Versement reçu du locataire</option><option value="restitution"{{ ' selected' if depot.ecart and depot.ecart < 0 }}>Somme restituée au locataire</option></select></label>
+    <label>Montant<input name="montant" inputmode="decimal" value="{{ ('%.2f' | format(depot.ecart | abs)) | replace('.', ',') if depot.ecart else '' }}" style="width: 120px" required></label>
+    <label>Le<input type="date" name="date" value="{{ aujourdhui.isoformat() }}" required></label>
+    <label>Commentaire<input name="commentaire" maxlength="200" placeholder="Virement du…, chèque n°…"></label>
+    <button type="submit">Constater</button>
+  </form>
+  <p class="discret petit" style="margin: 6px 0 0">Met à jour le montant détenu et le porte à l'historique du bail. Rien n'est écrit dans Pennylane : le complément s'appelle par le courrier de réindexation ou par un appel de fonds.</p>
+  {% endif %}
+  {% else %}<p class="discret" style="margin: 0">Aucun dépôt de garantie renseigné. <a href="/baux/{{ sit.bail.id }}/modifier#depot">Le saisir sur le bail</a> : nombre de mois de loyer, réajustement ou non, montant détenu.</p>{% endif %}
+</div>
+{% endif %}
 <div class="carte" id="ecarts"><h2>Écarts</h2>{{ E.lignes(sit.ecarts, avec_dossier=False) }}</div>
 {% if sit.proposition %}
 <div class="carte" id="abonnement">

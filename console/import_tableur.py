@@ -53,6 +53,10 @@ COLONNES = (
     ("Reprise : loyer annuel HT à cette date", "reprise_loyer_annuel", False, "Loyer réellement en vigueur à cette date, hors charges. La console ne recalcule rien avant."),
     ("Reprise : trimestre de l'indice appliqué", "reprise_trimestre", False, "Sous la forme 2024-T2 : celui appliqué à cette révision. La suivante prendra le même trimestre, une période plus tard."),
     ("Reprise : historique à porter sur les factures", "mention_historique", False, "Bail repris en cours : une ligne par révision passée, telle qu'elle figurait sur les factures. La console écrit elle-même l'indice et le loyer de départ, puis les révisions suivantes."),
+    ("Dépôt de garantie (mois de loyer)", "depot_mois", False, "Nombre de mois de loyer hors taxes et hors charges que prévoit le bail : 3, 1,5…"),
+    ("Dépôt de garantie : réajustement", "depot_reajustement", False, "Non (montant fixe, par défaut) / Hausse (suit le loyer à la hausse seulement) / Hausse et baisse. Bail d'habitation : Non."),
+    ("Dépôt de garantie détenu", "depot_detenu", False, "Montant réellement reçu par le bailleur."),
+    ("Dépôt de garantie détenu au", "depot_detenu_date", False, "Date à laquelle ce montant est constaté, JJ/MM/AAAA."),
     ("Client Pennylane", "customer_id", False, "Identifiant numérique du client dans Pennylane."),
     ("Abonnement Pennylane", "subscription_id", False, "Seulement si un même client porte plusieurs baux."),
     ("Notes", "notes", False, ""),
@@ -62,11 +66,11 @@ EXEMPLES = (
     ("HALLES", "SCI des Halles (exemple)", "SCI", "123456789", "1 place du Marché, 37000 Tours", "A. Bailleur", "Gérant", "Tours",
      "B01", "Boulangerie Martin (exemple)", "12 rue des Halles, Tours – local RDC", "", "Commercial", date(2021, 7, 1), 9, "", "",
      36000, 2400, 20, "Trimestrielle", "ILC", "2021-T1", 1, "Chaînée", "", date(2025, 7, 1), 40500, "2025-T1",
-     "Révision au 01/07/2025 : loyer porté à 3 375,00 € HT par mois après renégociation.", "", "",
+     "Révision au 01/07/2025 : loyer porté à 3 375,00 € HT par mois après renégociation.", 3, "Hausse", 10125, date(2025, 7, 1), "", "",
      "Loyer renégocié en 2025 : repris au loyer constaté"),
     ("HALLES", "SCI des Halles (exemple)", "SCI", "123456789", "1 place du Marché, 37000 Tours", "A. Bailleur", "Gérant", "Tours",
      "", "Cabinet Durand (exemple)", "12 rue des Halles, Tours – bureaux 1er étage", "", "Professionnel", date(2024, 1, 1), 6, "", "",
-     18600, 0, 20, "Mensuelle", "ILAT", "2023-T3", 1, "Chaînée", 3.5, "", "", "", "", "", "", "Plafond prévu à l'article 5"),
+     18600, 0, 20, "Mensuelle", "ILAT", "2023-T3", 1, "Chaînée", 3.5, "", "", "", "", "", "", "", "", "", "", "Plafond prévu à l'article 5"),
 )
 
 

@@ -90,6 +90,9 @@ Les quatre colonnes obligatoires sont en gras. Dates au format JJ/MM/AAAA, monta
 | Reprise : loyer annuel HT à cette date | Loyer hors charges en vigueur depuis cette date × nombre d'échéances par an. |
 | Reprise : trimestre de l'indice appliqué | Trimestre de l'indice utilisé à cette révision, `2025-T1`. La révision suivante prendra le même trimestre, une période plus tard. |
 | Reprise : historique à porter sur les factures | Les lignes de révision de la mention, une par ligne, recopiées telles quelles. |
+| Dépôt de garantie (mois de loyer) | Nombre de mois de loyer hors taxes et hors charges que prévoit le bail (« trois mois de loyer » : 3). Rarement sur une facture : à lire sur le bail, sinon vide. |
+| Dépôt de garantie : réajustement | Non / Hausse / Hausse et baisse : ce que dit la clause du bail (« le dépôt sera réajusté à chaque révision du loyer »). Sans le bail, vide (= Non), et le signaler. Bail d'habitation : toujours Non. |
+| Dépôt de garantie détenu, détenu au | Montant réellement reçu par le bailleur et date du constat : dans la comptabilité ou fourni par l'utilisateur, jamais déduit du nombre de mois. Vides sinon. |
 | Client Pennylane, Abonnement Pennylane | Identifiants numériques Pennylane : jamais sur le PDF. Vides ; le rattachement se fait dans la console. |
 | Notes | Ce qui ne rentre nulle part et qu'un collaborateur doit savoir : franchise, renégociation, clause particulière vue sur la facture. |
 
@@ -159,6 +162,7 @@ Points d'attention :
 | Méthode (chaînée ou base fixe) | Chaînée par défaut |
 | Trimestre de l'indice appliqué à la dernière révision | Colonnes « Reprise » vides : la console recalculerait alors depuis l'origine, ce qui est faux pour un bail plafonné ou renégocié — à éviter |
 | Plafond prévu au bail | Aucun plafond |
+| Dépôt de garantie : nombre de mois, réajustement, montant détenu | Colonnes vides : la console n'en suivra rien |
 
 ## La feuille « Contrôle »
 
@@ -192,6 +196,7 @@ raisonnement plausible mais non écrit. `à confirmer` : proposition qui demande
      "Reprise : loyer annuel HT à cette date": 15847.92,
      "Reprise : trimestre de l'indice appliqué": "2025-T1",
      "Reprise : historique à porter sur les factures": "Révision au 01/10/2023 : …\nRévision au 01/12/2025 : …",
+     "Dépôt de garantie (mois de loyer)": 3, "Dépôt de garantie : réajustement": "Hausse",
      "Notes": "Prise d'effet déduite du premier loyer ; trimestre de reprise confirmé par M. X le 09/12/2026."}
   ],
   "controle": [

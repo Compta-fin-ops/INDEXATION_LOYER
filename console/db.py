@@ -62,6 +62,11 @@ CREATE TABLE IF NOT EXISTS baux (
     reprise_loyer_annuel REAL,               -- loyer annuel HT en vigueur à cette date
     reprise_trimestre TEXT,                  -- trimestre de l'indice appliqué à cette révision
     mention_historique TEXT DEFAULT '',      -- historique antérieur à la reprise, reporté sur les factures
+    -- dépôt de garantie : nombre de mois de loyer HT hors charges, règle de réajustement, montant réellement détenu
+    depot_mois REAL,
+    depot_reajustement TEXT DEFAULT 'non',   -- non, hausse, hausse_baisse
+    depot_detenu REAL,
+    depot_detenu_date TEXT,
     UNIQUE (dossier, code)
 );
 CREATE TABLE IF NOT EXISTS decisions (             -- décision du bailleur sur une échéance de révision
@@ -218,7 +223,9 @@ MIGRATIONS = {
              ("methode", "TEXT DEFAULT 'Chaînée'"), ("plafond_annuel_pct", "REAL"), ("duree_ans", "INTEGER"),
              ("date_sortie", "TEXT"), ("notes", "TEXT DEFAULT ''"),
              ("reprise_date", "TEXT"), ("reprise_loyer_annuel", "REAL"), ("reprise_trimestre", "TEXT"),
-             ("mention_historique", "TEXT DEFAULT ''"), ("archive", "TEXT"), ("archive_motif", "TEXT DEFAULT ''")),
+             ("mention_historique", "TEXT DEFAULT ''"), ("archive", "TEXT"), ("archive_motif", "TEXT DEFAULT ''"),
+             ("depot_mois", "REAL"), ("depot_reajustement", "TEXT DEFAULT 'non'"), ("depot_detenu", "REAL"),
+             ("depot_detenu_date", "TEXT")),
     "envois": (("auteur", "TEXT DEFAULT ''"), ("nature", "TEXT DEFAULT 'abonnement'"), ("facture_id", "INTEGER"),
                ("lot", "TEXT DEFAULT ''"), ("verification", "TEXT DEFAULT ''"), ("acquitte", "TEXT DEFAULT ''")),
     "abonnements": (("parametres", "TEXT DEFAULT ''"),),

@@ -1,5 +1,5 @@
 {
-  "_commentaire": "Modèle des courriers d'information aux locataires. Jetons disponibles : {locataire} {local} {indice} {indice_libelle} {trimestre_reference} {valeur_reference} {trimestre_precedent} {valeur_precedente} {coefficient} {loyer_precedent_annuel} {loyer_nouveau_annuel} {loyer_precedent_echeance} {loyer_nouveau_echeance} {periodicite} {variation_pct} {date_revision} {date_effet_bail} {plafond} {bailleur} {signataire} {qualite} {unite} {mois_revision} {total_ttc_precedent} {total_ttc_nouveau}. Les montants sont HT. Adapter la formule de politesse et la référence à la clause du bail.",
+  "_commentaire": "Modèle des courriers d'information aux locataires. Jetons disponibles : {locataire} {local} {indice} {indice_libelle} {trimestre_reference} {valeur_reference} {trimestre_precedent} {valeur_precedente} {coefficient} {loyer_precedent_annuel} {loyer_nouveau_annuel} {loyer_precedent_echeance} {loyer_nouveau_echeance} {periodicite} {variation_pct} {date_revision} {date_effet_bail} {plafond} {bailleur} {signataire} {qualite} {unite} {mois_revision} {total_ttc_precedent} {total_ttc_nouveau}. Les montants sont HT. Adapter la formule de politesse et la référence à la clause du bail. Dépôt de garantie (paragraphes depot_hausse et depot_baisse) : {mois} {depot_nouveau} {depot_ecart}.",
   "objet_application": "Révision du loyer – {local}",
   "objet_gel": "Loyer {local} – information sur la révision au {date_revision}",
   "objet_attente": "Loyer {local} – révision au {date_revision} en attente de publication de l'indice",
@@ -23,5 +23,7 @@
   "mention_bas_de_page": "Document préparé par le Cabinet MCL",
   "virement": "Le nouveau montant s'applique à compter de l'échéance de {mois_revision}. Si vous réglez votre loyer par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} par {unite}.",
   "rappel_hausse": "Le cas échéant, le complément dû depuis le {date_revision} vous sera facturé séparément.",
-  "rappel_baisse": "Le cas échéant, la somme versée en trop depuis le {date_revision} vous sera remboursée ou imputée sur une prochaine échéance."
+  "rappel_baisse": "Le cas échéant, la somme versée en trop depuis le {date_revision} vous sera remboursée ou imputée sur une prochaine échéance.",
+  "depot_hausse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est porté à {depot_nouveau}. Nous vous remercions de nous verser le complément de {depot_ecart}.",
+  "depot_baisse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est ramené à {depot_nouveau}. La différence de {depot_ecart} vous sera restituée."
 }

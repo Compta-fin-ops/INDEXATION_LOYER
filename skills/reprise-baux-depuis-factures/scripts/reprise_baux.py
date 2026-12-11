@@ -25,7 +25,9 @@ COLONNES = (
     ("Indice", False), ("Trimestre de départ", False), ("Révision tous les (ans)", False), ("Méthode", False),
     ("Plafond par révision (%)", False), ("Reprise : date de la dernière révision", False),
     ("Reprise : loyer annuel HT à cette date", False), ("Reprise : trimestre de l'indice appliqué", False),
-    ("Reprise : historique à porter sur les factures", False), ("Client Pennylane", False),
+    ("Reprise : historique à porter sur les factures", False), ("Dépôt de garantie (mois de loyer)", False),
+    ("Dépôt de garantie : réajustement", False), ("Dépôt de garantie détenu", False), ("Dépôt de garantie détenu au", False),
+    ("Client Pennylane", False),
     ("Abonnement Pennylane", False), ("Notes", False),
 )
 TITRES = [t for t, _ in COLONNES]
@@ -34,9 +36,11 @@ FACTURATIONS = {"Mensuelle": 12, "Trimestrielle": 4, "Semestrielle": 2, "Annuell
 INDICES = ("ILC", "ILAT", "ICC", "IRL", "Sans indexation")
 METHODES = ("Chaînée", "Base fixe")
 TAUX_TVA = (0.0, 2.1, 5.5, 8.5, 10.0, 20.0)
-DATES = ("Prise d'effet", "Terme contractuel", "Sortie du locataire", "Reprise : date de la dernière révision")
+DATES = ("Prise d'effet", "Terme contractuel", "Sortie du locataire", "Reprise : date de la dernière révision",
+         "Dépôt de garantie détenu au")
 NOMBRES = ("Loyer initial annuel HT", "Charges annuelles HT", "TVA (%)", "Plafond par révision (%)",
-           "Reprise : loyer annuel HT à cette date")
+           "Reprise : loyer annuel HT à cette date", "Dépôt de garantie (mois de loyer)", "Dépôt de garantie détenu")
+REAJUSTEMENTS = ("Non", "Hausse", "Hausse et baisse")
 ENTIERS = ("Durée (ans)", "Révision tous les (ans)", "Client Pennylane", "Abonnement Pennylane")
 TRIMESTRES = ("Trimestre de départ", "Reprise : trimestre de l'indice appliqué")
 REPRISE = ("Reprise : date de la dernière révision", "Reprise : loyer annuel HT à cette date",
@@ -154,6 +158,20 @@ def controler_lignes(lignes: list[dict]) -> tuple[list[str], list[str]]:
             e(f"Reprise : historique de plus de {HISTORIQUE_MAX} caractères")
         if historique.strip() and not all(saisis):
             a("Historique renseigné sans point de reprise : la console ne le reportera pas sur les factures")
+        reajuste = str(l.get("Dépôt de garantie : réajustement") or "").strip()
+        if reajuste and reajuste.lower() not in [r.lower() for r in REAJUSTEMENTS]:
+            e(f"Dépôt de garantie : réajustement « {reajuste} » hors liste ({' / '.join(REAJUSTEMENTS)})")
+        elif reajuste.lower() in ("hausse", "hausse et baisse"):
+            if _vide(l.get("Dépôt de garantie (mois de loyer)")):
+                e("Dépôt de garantie réajusté : indiquer le nombre de mois de loyer")
+            if str(l.get("Type de bail") or "").strip() == "Habitation":
+                e("Dépôt de garantie réajusté : impossible pour un bail d'habitation, saisir « Non »")
+            if str(l.get("Indice") or "").strip() == "Sans indexation":
+                e("Dépôt de garantie réajusté : le bail à loyer fixe n'a aucune révision à suivre")
+        if (valeurs.get("Dépôt de garantie (mois de loyer)") or 0) > 24:
+            e("Dépôt de garantie (mois de loyer) : plus de 24 mois, valeur improbable")
+        if not _vide(l.get("Dépôt de garantie détenu au")) and _vide(l.get("Dépôt de garantie détenu")):
+            e("Dépôt de garantie : une date sans montant détenu")
         if _vide(l.get("Trimestre de départ")):
             a("Trimestre de départ vide : la console prendra deux trimestres avant la prise d'effet, à confirmer dans le bail")
         if _vide(l.get("Client Pennylane")):

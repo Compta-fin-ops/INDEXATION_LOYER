@@ -43,6 +43,15 @@
     <label>Plafond par révision, en %<input name="plafond_annuel_pct" value="{{ nb(b.plafond_annuel_pct) }}" inputmode="decimal"><span class="aide">Hausse maximale à chaque révision, en % du loyer antérieur, quelle que soit la périodicité. Vide : aucun plafond.</span></label>
   </div>
 </div>
+<div class="carte" id="depot">
+  <h2>Dépôt de garantie, facultatif</h2>
+  <div class="formulaire">
+    <label>Nombre de mois de loyer<input name="depot_mois" value="{{ nb(b.depot_mois) }}" inputmode="decimal" placeholder="3"><span class="aide">Mois de loyer hors taxes et hors charges, tel que le prévoit le bail.</span></label>
+    <label class="large">Réajustement<select name="depot_reajustement">{% for k, v in choix.depot_reajustement.items() %}<option value="{{ k }}"{{ ' selected' if (b.depot_reajustement or 'non') == k }}>{{ v }}</option>{% endfor %}</select><span class="aide">Ce que dit la clause : un dépôt réajusté reste égal au nombre de mois du loyer en vigueur, et chaque révision appelle un complément. Bail d'habitation : montant fixe.</span></label>
+    <label>Montant détenu<input name="depot_detenu" value="{{ nb(b.depot_detenu) }}" inputmode="decimal"><span class="aide">Ce que le bailleur a réellement reçu.</span></label>
+    <label>Détenu au<input type="date" name="depot_detenu_date" value="{{ (b.depot_detenu_date or '')[:10] }}"><span class="aide">Date à laquelle ce montant est constaté. Les versements suivants se constatent sur la fiche du bail.</span></label>
+  </div>
+</div>
 <div class="carte">
   <h2>Reprise d'un bail en cours, facultatif</h2>
   <p class="discret petit" style="margin: 0 0 12px">À remplir quand l'historique ne se recalcule pas depuis l'origine : gel ancien, loyer renégocié, avenant, révision oubliée. La console part alors du loyer constaté à la dernière révision appliquée et ne recalcule rien avant. Les trois champs vont ensemble. Un gel postérieur à cette date se saisit ensuite, dans le tableau des révisions du bail.</p>

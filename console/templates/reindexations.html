@@ -69,7 +69,8 @@
       <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit"><a href="/dossiers/{{ l.dossier.code }}">{{ l.dossier.nom }}</a></div></td>
       <td class="num petit">{% if r and l.indice == 'gel' %}{{ r.avant | eur2 }}<div class="discret">inchangé</div>
         {% elif r and r.apres is not none and l.indice == 'publie' %}{% if r.avant is not none %}<span class="discret">{{ r.avant | eur2 }} →</span> {% endif %}<span class="fort">{{ r.apres | eur2 }}</span>{% if r.variation is not none %}<div class="discret">{{ '%+.2f' | format(r.variation * 100) | replace('.', ',') }} %</div>{% endif %}
-        {% elif r and r.avant is not none %}{{ r.avant | eur2 }}<div class="discret">avant révision</div>{% else %}{{ b.loyer_attendu_annuel | eur2 }}{% endif %}</td>
+        {% elif r and r.avant is not none %}{{ r.avant | eur2 }}<div class="discret">avant révision</div>{% else %}{{ b.loyer_attendu_annuel | eur2 }}{% endif %}
+        {% if r and r.depot and l.indice == 'publie' %}<div class="{{ 'negatif' if r.depot.ecart > 0 else 'discret' }}" title="Dépôt de garantie porté à {{ r.depot.apres | eur2 }}">dépôt {{ '+' if r.depot.ecart > 0 else '−' }}{{ r.depot.ecart | abs | eur2 }}</div>{% endif %}</td>
       <td class="petit">{% if l.indice == 'publie' %}<span class="pastille ok">Publié</span>{% elif l.indice == 'gel' %}<span class="pastille info">Gel décidé</span>{% elif l.indice == 'retard' %}<span class="pastille bloquant">En retard</span>{% elif l.indice == 'attendu' %}<span class="pastille neutre">Attendu</span>{% else %}<span class="discret">—</span>{% endif %}
         {% if r %}<div class="discret">{{ r.indice | replace('-', ' ') }}</div>{% endif %}</td>
       <td class="petit">{% if l.courrier == 'envoye' %}<span class="pastille ok">Envoyé</span><div class="discret">le {{ r.courrier_le | date_fr }}</div>

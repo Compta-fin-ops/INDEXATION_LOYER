@@ -13,6 +13,8 @@ from datetime import date, timedelta
 
 from indexation_loyer.baux import SANS_INDEXATION
 
+from . import garantie
+
 ECHEANCES_PAR_AN = {"Mensuelle": 12, "Trimestrielle": 4, "Semestrielle": 2, "Annuelle": 1}
 INTERVALLE_MOIS = {"Mensuelle": 1, "Trimestrielle": 3, "Semestrielle": 6, "Annuelle": 12}
 UNITE = {"Mensuelle": "mois", "Trimestrielle": "trimestre", "Semestrielle": "semestre", "Annuelle": "an"}
@@ -333,6 +335,22 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
               f"Facture {f.get('numero') or f['id']} impayée depuis {retard} jours",
               detail=f"Échéance du {_fr(ech)}, reste dû {_eur(f['restant_du'])} TTC.",
               action="Relancer le locataire", montant=f["restant_du"])
+
+    depot = garantie.situation(bail)                      # dépôt de garantie : à compléter, à restituer, à constater
+    if depot and not sorti:
+        if (depot["ecart"] or 0) > 0:
+            e("DEPOT", "a_traiter", f"Complément de dépôt de garantie à appeler : {_eur(depot['ecart'])}",
+              detail=f"Dépôt de {garantie.mois_lisible(depot['mois'])} de loyer, réajusté avec le loyer : {_eur(depot['du'])} dû "
+                     f"au loyer en vigueur, {_eur(depot['detenu'])} détenu" + (f" au {_fr(_d(depot['detenu_le']))}" if depot["detenu_le"] else "") + ".",
+              action="Appeler le complément auprès du locataire, puis constater son versement sur le bail", montant=depot["ecart"])
+        elif (depot["ecart"] or 0) < 0:
+            e("DEPOT", "a_traiter", f"Dépôt de garantie à restituer en partie : {_eur(-depot['ecart'])}",
+              detail=f"Le bail réajuste le dépôt à la baisse : {_eur(depot['du'])} dû au loyer en vigueur, {_eur(depot['detenu'])} détenu.",
+              action="Restituer ou imputer la différence, puis la constater sur le bail", montant=-depot["ecart"])
+        elif depot["detenu"] is None and depot["regle"] != "non":
+            e("DEPOT", "info", "Montant du dépôt de garantie détenu non renseigné",
+              detail="Sans lui, la console ne peut pas dire quel complément appeler à la prochaine révision.",
+              action="Saisir le montant détenu sur le bail")
 
     if any(x.type in ("TERME_ECHU", "SANS_ABONNEMENT", "RENOUVELLEMENT", "REVISION_NON_REPERCUTEE") for x in s.ecarts):
         s.proposition = proposer_abonnement(bail, s.courant, aujourdhui, reglages, s.courant or s.dernier_termine)

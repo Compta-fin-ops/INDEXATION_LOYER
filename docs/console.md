@@ -75,6 +75,46 @@ fixe repris en cours, porter le loyer actuel dans « Loyer initial annuel HT » 
 abonnement existant sans terme n'est pas signalé pour un bail à loyer fixe : il n'a pas de date de révision à
 dépasser.
 
+### Dépôt de garantie
+
+Quatre champs facultatifs sur le bail, carte « Dépôt de garantie » du formulaire :
+
+| Champ | Contenu |
+|---|---|
+| Nombre de mois de loyer | Mois de loyer hors taxes et hors charges que prévoit le bail (3, 1,5…) |
+| Réajustement | Montant fixe ; réajusté à la hausse seulement ; réajusté à la hausse comme à la baisse |
+| Montant détenu, détenu au | Ce que le bailleur a réellement reçu, et la date du constat |
+
+Ce que la console en fait :
+
+- **Fiche du bail** : dépôt prévu, dû au loyer en vigueur, détenu, et le complément à appeler ou la somme à
+  restituer. Si la prochaine révision est chiffrée, ce qu'elle changera au dépôt.
+- **Constater un versement ou une restitution**, sur la fiche : le montant détenu est mis à jour et le
+  mouvement porté à l'historique du bail. Date future et restitution supérieure au détenu sont refusées.
+- **Courrier de réindexation** : pour un dépôt réajusté, un paragraphe donne le nouveau dépôt et le complément à
+  verser (ou la somme restituée). L'ancien dépôt n'y est pas cité. Le dépôt de départ est le montant détenu
+  s'il a été constaté avant la révision, à défaut le nombre de mois de l'ancien loyer : un complément oublié
+  aux révisions précédentes est donc rattrapé.
+- **Page « Réindexations »** : sous le loyer, « dépôt +… » quand la révision appelle un complément.
+- **Page de la société** : carte « Dépôts de garantie » (détenu, dû, compléments à appeler, sommes à
+  restituer, montants détenus non renseignés). **Situation des loyers** en PDF : section 5, bail par bail.
+- **Écart « Dépôt de garantie »** sur le bail : complément à appeler ou somme à restituer (à traiter), montant
+  détenu inconnu pour un dépôt réajusté (information). Il ne colore pas la liste des baux, réservée à la
+  facturation.
+
+Règles de calcul : le dépôt réajusté vaut nombre de mois × loyer annuel en vigueur ÷ 12, au centime ; « à la
+hausse seulement » ne le fait jamais baisser ; un écart de moins d'un euro est ignoré. Le dépôt fixe ne bouge
+pas ; sans montant détenu, la console affiche le nombre de mois du loyer initial.
+
+Garde-fous de saisie : un dépôt réajusté suppose un nombre de mois et un bail indexé ; il est refusé pour un
+bail d'habitation, la loi du 6 juillet 1989 (article 22) excluant la révision du dépôt en cours de bail.
+
+Pour un bail commercial dont le dépôt dépasse deux termes de loyer, la fiche rappelle l'article L.145-40 du code
+de commerce (intérêts dus au locataire sur les loyers payés d'avance au-delà de deux termes). La console ne
+calcule pas ces intérêts.
+
+Rien n'est créé dans Pennylane pour le dépôt : ni facture, ni appel de fonds.
+
 ### Produits de facturation
 
 À chaque collecte, la console lit le produit porté par chaque ligne des abonnements. L'onglet « Baux » d'une

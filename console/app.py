@@ -29,7 +29,7 @@ from fastapi.templating import Jinja2Templates
 from indexation_loyer import calcul
 from indexation_loyer.baux import DECISIONS, INDICES, INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, SANS_INDEXATION, TYPES_BAIL, est_gel
 
-from . import (__version__, comptes, db, depot, ecriture, editions, import_tableur, jetons, pieces, rapprochement as rp,
+from . import (__version__, comptes, db, depot, ecriture, editions, garantie, import_tableur, jetons, pieces, rapprochement as rp,
                referentiel, simulation)
 
 ICI = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ TYPES = {
     "REVISION_NON_REPERCUTEE": "Révision non répercutée", "TERME_ECHU": "Abonnement à terme échu",
     "SANS_ABONNEMENT": "Bail sans abonnement", "ECHEANCE_MANQUANTE": "Échéance non facturée",
     "DOUBLON": "Abonnements en doublon", "IMPAYE": "Impayé", "MONTANT": "Montant à vérifier",
-    "PRODUIT": "Produit de facturation", "IBAN": "Coordonnées bancaires", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
+    "PRODUIT": "Produit de facturation", "IBAN": "Coordonnées bancaires", "DEPOT": "Dépôt de garantie", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
     "FACTURE_BROUILLON": "Facture en brouillon", "ABONNEMENT_BROUILLON": "Abonnement en brouillon",
     "PERIODICITE": "Périodicité différente", "ORPHELIN": "Abonnement sans bail",
     "INDICE_ATTENDU": "Indice attendu", "GEL": "Révision gelée", "FIN_BAIL": "Terme du bail", "DEMARRAGE": "Abonnement programmé",
@@ -406,13 +406,15 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                            "avant": l.loyer_precedent, "apres": l.loyer_retenu, "variation": l.variation_pct,
                                            "courrier_le": d.get("courrier_le"), "commentaire": d.get("commentaire") or "",
                                            "valeur": l.indice_reference, "precedent": l.trimestre_precedent_effectif,
-                                           "valeur_precedente": l.indice_precedent, "decision_saisie": bool(d)})
+                                           "valeur_precedente": l.indice_precedent, "decision_saisie": bool(d),
+                                           "depot": None if est_gel(l.decision) else garantie.pour_revision(
+                                               b, l.loyer_precedent, l.loyer_retenu, l.echeance.date_revision)})
                 elif b.get("date_prochaine_revision"):            # bail aux valeurs importées : pas de détail de calcul
                     candidates.append({"date": rp._d(b["date_prochaine_revision"]), "numero": None, "indice": b.get("indice") or "",
                                        "publie": b.get("loyer_prochain_annuel") is not None, "gel": False,
                                        "avant": b.get("loyer_attendu_annuel"), "apres": b.get("loyer_prochain_annuel"),
                                        "variation": None, "courrier_le": None, "commentaire": "", "valeur": None,
-                                       "precedent": "", "valeur_precedente": None, "decision_saisie": False})
+                                       "precedent": "", "valeur_precedente": None, "decision_saisie": False, "depot": None})
                 for c in candidates:
                     jours = (c["date"] - jour()).days
                     if jours > horizon:
@@ -467,7 +469,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         etats: dict[int, set] = {}
         for a in an:
             for e in a["ecarts"]:
-                if e.bail_id is None or e.gravite == "info" or e.type == "IMPAYE" or (e.type == "RENOUVELLEMENT" and e.bail_id in pilotes):
+                if e.bail_id is None or e.gravite == "info" or e.type in ("IMPAYE", "DEPOT") or (e.type == "RENOUVELLEMENT" and e.bail_id in pilotes):
                     continue
                 etats.setdefault(e.bail_id, set()).add("corriger" if e.gravite == "bloquant" else "regulariser")
         for l in pilote:
@@ -539,7 +541,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     continue
                 # dans une liste, l'état dit si la facturation suit le bail. Les factures impayées relèvent du recouvrement :
                 # elles se lisent sur la fiche du bail, pas ici, où elles noieraient le reste.
-                autres = [e for e in sit.ecarts if e.type != "IMPAYE"]
+                autres = [e for e in sit.ecarts if e.type not in ("IMPAYE", "DEPOT")]
                 lignes.append({"sit": sit, "etats": etats.get(b["id"], set()), "r": r, "n": rp.ECHEANCES_PAR_AN.get(b.get("periodicite"), 12),
                                "ecarts": [e for e in autres if e.gravite != "info"],
                                "gravite": next((g for g in rp.GRAVITES if any(e.gravite == g for e in autres)), "ok")})
@@ -590,7 +592,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             raise HTTPException(404, "Dossier inconnu")
         societes, _ = composer(an)
         return gabarits.TemplateResponse(request, "dossier.html", contexte(
-            request, page="baux", d=an[0]["dossier"], a=an[0], x=societes[0], onglet="baux", debut=None, fin=None, message=message))
+            request, page="baux", d=an[0]["dossier"], a=an[0], x=societes[0], onglet="baux", debut=None, fin=None, message=message,
+            depots=garantie.synthese([s.bail for s in an[0]["situations"]
+                                      if not (s.bail.get("date_sortie") and str(s.bail["date_sortie"])[:10] <= jour().isoformat())])))
 
     # ------------------------------------------------ clients Pennylane d'une société
     def page_clients(request: Request, code: str, erreur: str = "", message: str = "", statut: int = 200):
@@ -986,7 +990,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             clients=clients, noms_clients={c["id"]: c["nom"] for c in clients},
             abonnements=[dict(r) for r in cx.execute("SELECT * FROM abonnements WHERE dossier=? ORDER BY customer_id, debut DESC", (dossier["code"],))],
             choix={"type_bail": TYPES_BAIL, "periodicite": tuple(PERIODICITES_FACTURATION), "indice": INDICES_BAIL,
-                   "methode": METHODES}), status_code=statut)
+                   "methode": METHODES, "depot_reajustement": garantie.REAJUSTEMENTS}), status_code=statut)
 
     def dossier_ou_404(code: str) -> dict:
         d = cx.execute("SELECT * FROM dossiers WHERE code=?", (code,)).fetchone()
@@ -1108,7 +1112,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return gabarits.TemplateResponse(request, "bail.html", contexte(
             request, page="baux", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
             alerte_indice=alerte_indice, message=message, erreur=erreur, mention=rp.mention_speciale(s.bail, jour()),
-            etapes=etapes, client=ligne["client"], r=r,
+            etapes=etapes, client=ligne["client"], r=r, depot=garantie.situation(s.bail), REAJUSTEMENTS=garantie.REAJUSTEMENTS,
             obstacles=obstacles_suppression(b),
             pieces=pieces.du_bail(cx, bail_id), NATURES=referentiel.NATURES_PIECE,
             historique=[dict(r) for r in cx.execute(
@@ -1199,6 +1203,33 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         referentiel.enregistrer_decision(cx, b, numero, decision, champs.get("commentaire", "").strip(), courrier_le)
         return retour_bail(bail_id, message=f"Révision n° {numero} : décision enregistrée.")
 
+    @app.post("/baux/{bail_id}/depot")
+    async def depot_constater(request: Request, bail_id: int):
+        """Constate un mouvement du dépôt de garantie : complément reçu du locataire, ou somme restituée. Le montant
+        détenu du bail en est mis à jour, et le mouvement porté à l'historique. Rien n'est écrit dans Pennylane."""
+        b = bail_actif(bail_id)
+        champs = await formulaire(request)
+        erreurs: list[str] = []
+        somme = referentiel._nombre(champs.get("montant", ""), "depot_detenu", erreurs)
+        le = referentiel._date(champs.get("date", ""), "depot_detenu_date", erreurs)
+        sens = champs.get("sens", "")
+        if erreurs or not somme or not le or sens not in ("versement", "restitution"):
+            return retour_bail(bail_id, erreur="Mouvement du dépôt refusé : montant, date et nature obligatoires.")
+        if le > jour().isoformat():
+            return retour_bail(bail_id, erreur="Mouvement du dépôt refusé : date future.")
+        avant = float(b.get("depot_detenu") or 0)
+        apres = round(avant + somme if sens == "versement" else avant - somme, 2)
+        if apres < 0:
+            return retour_bail(bail_id, erreur=f"Mouvement du dépôt refusé : la restitution dépasse le montant détenu ({avant:.2f} €).")
+        commentaire = champs.get("commentaire", "").strip()[:200]
+        cx.execute("UPDATE baux SET depot_detenu=?, depot_detenu_date=? WHERE id=?", (apres, le, bail_id))
+        euros = lambda x: f"{x:,.2f} €".replace(",", " ").replace(".", ",")
+        referentiel.tracer(cx, "Dépôt de garantie", f"{'versement reçu' if sens == 'versement' else 'somme restituée'} le "
+                           f"{_date_fr(le)} : {euros(somme)} ; détenu {euros(avant)} → {euros(apres)}"
+                           + (f" ; {commentaire}" if commentaire else ""), b["dossier"], bail_id)
+        cx.commit()
+        return retour_bail(bail_id, message=f"Dépôt de garantie : {euros(apres)} détenu au {_date_fr(le)}.")
+
     def pdf_courrier(b: dict, numero: int) -> tuple[str, bytes, object]:
         """(nom du fichier, contenu, ligne de révision) du courrier d'une révision. Lève HTTPException s'il n'y a rien à notifier."""
         from indexation_loyer import courriers
@@ -1217,7 +1248,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                           signataire=d["signataire"] or "", qualite_signataire=d["qualite_signataire"] or "Gérant",
                           ville_signature=d["ville_signature"] or "", demo=d["source_referentiel"] == FICTIF)
         with tempfile.TemporaryDirectory() as tmp:
-            contenu = courriers.generer_un(societe, bail_m, l, Path(tmp) / "courrier.pdf", aujourdhui=jour()).read_bytes()
+            depot_l = None if est_gel(l.decision) else garantie.pour_revision(b, l.loyer_precedent, l.loyer_retenu, l.echeance.date_revision)
+            contenu = courriers.generer_un(societe, bail_m, l, Path(tmp) / "courrier.pdf", aujourdhui=jour(), depot=depot_l).read_bytes()
         nature = "gel" if est_gel(l.decision) else "attente" if l.loyer_retenu is None else "revision"
         sans_accent = unicodedata.normalize("NFKD", b["locataire"]).encode("ascii", "ignore").decode("ascii")
         locataire = re.sub(r"[^A-Za-z0-9]+", "_", sans_accent).strip("_")[:30] or "locataire"

@@ -38,6 +38,19 @@
   </dl>
 </div>
 {% endif %}
+{% if depots and depots.nb %}
+<div class="carte" id="depots">
+  <h2>Dépôts de garantie</h2>
+  <dl class="fiche">
+    <dt>Baux avec dépôt</dt><dd>{{ depots.nb }}, dont {{ depots.reajustes }} réajusté(s) avec le loyer</dd>
+    <dt>Détenu</dt><dd>{{ depots.detenu | eur2 }}{% if depots.inconnus %} <span class="negatif">· montant détenu non renseigné pour {{ depots.inconnus | map(attribute='code') | join(', ') }}</span>{% endif %}</dd>
+    <dt>Dû aux loyers en vigueur</dt><dd class="fort">{{ depots.du | eur2 }}</dd>
+    {% if depots.a_appeler %}<dt>Compléments à appeler</dt><dd class="negatif">{% for b, m in depots.a_appeler %}<a href="/baux/{{ b.id }}#depot">{{ b.code }} {{ b.locataire }}</a> : {{ m | eur2 }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
+    {% if depots.a_restituer %}<dt>À restituer</dt><dd class="negatif">{% for b, m in depots.a_restituer %}<a href="/baux/{{ b.id }}#depot">{{ b.code }} {{ b.locataire }}</a> : {{ m | eur2 }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
+  </dl>
+  <p class="petit discret" style="margin: 8px 0 0">Locataires sortis exclus. La situation des loyers en PDF reprend ce tableau bail par bail.</p>
+</div>
+{% endif %}
 <div class="carte">
   <h2>Éditions</h2>
   <p style="margin: 0 0 8px"><a class="fort" href="/dossiers/{{ d.code }}/situation-loyers.pdf">Situation des loyers à ce jour</a>, pour le gérant : loyers réindexés sur douze mois avec l'ancien et le nouveau loyer, réindexations à venir avec ou sans indice publié, chacune datée.</p>

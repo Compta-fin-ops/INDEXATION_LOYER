@@ -21,6 +21,7 @@ from indexation_loyer import calcul, insee
 from indexation_loyer.baux import DECISIONS, INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, SANS_INDEXATION, TYPES_BAIL, Bail
 from indexation_loyer.periodes import Trimestre
 
+from .garantie import MOIS_MAX, REAJUSTEMENTS, lire_reajustement
 from .rapprochement import CODES_TVA, ECHEANCES_PAR_AN, UNITE
 
 NATURES_PIECE = ("Bail", "Avenant", "Courrier", "État des lieux", "Autre")
@@ -28,7 +29,8 @@ NATURES_PIECE = ("Bail", "Avenant", "Courrier", "État des lieux", "Autre")
 CHAMPS_BAIL = ("code", "local", "locataire", "adresse_locataire", "type_bail", "date_effet", "duree_ans", "date_fin",
                "date_sortie", "loyer_initial_annuel", "charges_annuelles", "tva_pct", "periodicite", "indice",
                "trimestre_base", "periodicite_revision_ans", "methode", "plafond_annuel_pct", "customer_id",
-               "subscription_id", "notes", "reprise_date", "reprise_loyer_annuel", "reprise_trimestre", "mention_historique")
+               "subscription_id", "notes", "reprise_date", "reprise_loyer_annuel", "reprise_trimestre", "mention_historique",
+               "depot_mois", "depot_reajustement", "depot_detenu", "depot_detenu_date")
 CHAMPS_CALENDRIER = ("date_effet", "periodicite_revision_ans", "reprise_date")   # ils fixent la numérotation des révisions
 CHAMPS_CALCULES = ("loyer_attendu_annuel", "date_derniere_revision", "date_prochaine_revision", "loyer_prochain_annuel",
                    "date_revision_suivante", "statut_revision", "loyer_precedent_annuel")
@@ -43,6 +45,8 @@ LIBELLES = {
     "reprise_date": "Reprise : date de la dernière révision", "reprise_loyer_annuel": "Reprise : loyer annuel HT à cette date",
     "reprise_trimestre": "Reprise : trimestre de l'indice appliqué",
     "mention_historique": "Historique à reporter sur les factures",
+    "depot_mois": "Dépôt de garantie, en mois de loyer", "depot_reajustement": "Réajustement du dépôt de garantie",
+    "depot_detenu": "Dépôt de garantie détenu", "depot_detenu_date": "Dépôt de garantie détenu au",
 }
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 FREQUENCE = {1: "annuelle", 2: "biennale", 3: "triennale"}
@@ -301,6 +305,25 @@ def valider(champs: dict[str, str]) -> tuple[dict, list[str]]:
             Trimestre.parse(v["reprise_trimestre"])
         except ValueError:
             e.append(f"Reprise : trimestre « {v['reprise_trimestre']} » illisible (attendu AAAA-Tn, par exemple 2024-T2).")
+    # dépôt de garantie : tout est facultatif ; le réajustement suppose un nombre de mois et une révision
+    v["depot_mois"] = _nombre(t("depot_mois"), "depot_mois", e)
+    v["depot_reajustement"] = lire_reajustement(t("depot_reajustement"))
+    v["depot_detenu"] = _nombre(t("depot_detenu"), "depot_detenu", e)
+    v["depot_detenu_date"] = _date(t("depot_detenu_date"), "depot_detenu_date", e)
+    if v["depot_reajustement"] not in REAJUSTEMENTS:
+        e.append(f"{LIBELLES['depot_reajustement']} : valeur inconnue « {v['depot_reajustement']} ».")
+    if v["depot_mois"] is not None and v["depot_mois"] > MOIS_MAX:
+        e.append(f"{LIBELLES['depot_mois']} : {v['depot_mois']:g} mois, valeur improbable (au plus {MOIS_MAX}).")
+    if v["depot_reajustement"] != "non":
+        if v["depot_mois"] is None:
+            e.append("Dépôt de garantie réajusté : indiquer le nombre de mois de loyer qu'il représente.")
+        if v["indice"] == SANS_INDEXATION:
+            e.append("Dépôt de garantie réajusté : ce bail à loyer fixe n'a aucune révision à suivre.")
+        if v["type_bail"] == "Habitation":
+            e.append("Dépôt de garantie réajusté : pour un bail d'habitation, la loi du 6 juillet 1989 (article 22) "
+                     "exclut sa révision en cours de bail. Choisir « montant fixe ».")
+    if v["depot_detenu_date"] and v["depot_detenu"] is None:
+        e.append("Dépôt de garantie : une date sans montant détenu.")
     if v["trimestre_base"]:
         try:
             Trimestre.parse(v["trimestre_base"])
