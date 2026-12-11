@@ -2,7 +2,7 @@
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
 <div class="fil"><a href="/baux">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
-<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<span>{% if not sit.suivant and sit.bail.customer_id is not none %}<a class="bouton" href="/baux/{{ sit.bail.id }}/abonnement">Créer l'abonnement suivant</a> {% endif %}<a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></span>{% endif %}</div>
+<div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<span><a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></span>{% endif %}</div>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
 <nav class="onglets">
   <a href="#suivi" class="actif">Suivi</a>{% if sit.bail.calcule %}<a href="#revisions">Révisions</a>{% endif %}<a href="#factures">Factures</a><a href="#documents">Pièces et historique</a>
@@ -16,13 +16,14 @@
 </div>{% endif %}
 {% if alerte_indice %}<div class="bandeau erreur">{{ alerte_indice }}</div>{% endif %}
 <div class="carte" id="suivi">
-  <h2>À faire sur ce bail</h2>
-  {% if etapes %}
-  <ol class="etapes">
-    {% for e in etapes %}<li><span>{{ e.texte }}</span>{% if e.lien %}<a class="bouton" href="{{ e.lien }}">{{ e.bouton }}</a>{% endif %}</li>{% endfor %}
-  </ol>
+  <h2>Cycle du bail</h2>
+  {% if cycle %}
+  <div class="cycle">
+    {% for e in cycle %}<div class="nom">{{ e.nom }}</div><div><span class="pastille {{ e.pastille }}">{{ e.libelle }}</span></div><div class="petit">{{ e.texte }}</div><div class="action">{% if e.lien %}<a class="bouton" href="{{ e.lien }}">{{ e.bouton }}</a>{% endif %}</div>
+    {% endfor %}
+  </div>
   {% elif sit.bail.archive %}<p class="discret" style="margin: 0">Bail archivé : rien à faire. Il n'est plus réindexé ni contrôlé.</p>
-  {% else %}<p class="discret" style="margin: 0">Rien à préparer pour l'instant.{% if r %} Prochaine réindexation le {{ r.date | date_fr }}.{% endif %}</p>{% endif %}
+  {% else %}<p class="discret" style="margin: 0">Société archivée : consultation seule.</p>{% endif %}
   {% if sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list %}<p class="petit" style="margin: 10px 0 0">{{ sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list | length }} écart(s) de facturation à traiter : <a href="#ecarts">voir le détail</a>.</p>{% endif %}
 </div>
 <div class="deux">
@@ -90,18 +91,6 @@
 </div>
 {% endif %}
 <div class="carte" id="ecarts"><h2>Écarts</h2>{{ E.lignes(sit.ecarts, avec_dossier=False) }}</div>
-{% if sit.proposition %}
-<div class="carte" id="abonnement">
-  <h2>Abonnement proposé pour la période suivante</h2>
-  <p class="petit" style="margin: 0">À partir du <span class="fort">{{ sit.proposition.debut | date_fr }}</span>{% if sit.proposition.occurrences %}, <span class="fort">{{ sit.proposition.occurrences }} occurrence(s)</span>, la dernière le {{ sit.proposition.derniere_occurrence | date_fr }}{% endif %}. {{ sit.proposition.note }}.
-  {% if not sit.proposition.envoyable %}<span class="negatif">Client Pennylane manquant : non envoyable.</span>{% endif %}</p>
-  {% if sit.rappel and sit.rappel.echeances %}<p class="petit" style="margin: 8px 0 0"><span class="pastille a_traiter">Rappel de loyer</span> {{ sit.rappel.montant | eur2 }} HT à facturer séparément : {{ sit.rappel.echeances }} échéance(s) facturée(s) à l'ancien loyer depuis le {{ sit.rappel.depuis | date_fr }}, soit {{ sit.rappel.ecart_par_echeance | eur2 }} par échéance. {% if sit.rappel_facture %}<span class="pastille ok">Déjà créé</span> facture du {{ sit.rappel_facture.date | date_fr }}, {{ sit.rappel_facture.montant_ht | eur2 }} HT pour toutes les échéances jusqu'au terme de l'abonnement{{ ', en brouillon dans Pennylane' if sit.rappel_facture.statut == 'draft' }}.{% else %}<a href="/baux/{{ sit.bail.id }}/rappel">Préparer la facture de rappel en brouillon</a>{% endif %}</p>{% endif %}
-  <details style="margin-top: 10px"><summary class="petit">Corps exact de la requête</summary><pre>POST /api/external/v2/billing_subscriptions
-{{ corps }}</pre></details>
-  <p style="margin: 12px 0 0"><a class="bouton" href="/baux/{{ sit.bail.id }}/abonnement">Préparer la création dans Pennylane</a>
-  <span class="discret petit">Rien n'est envoyé à cette étape : la page suivante affiche les contrôles et demande une confirmation.</span></p>
-</div>
-{% endif %}
 {% if sit.bail.calcule %}
 <div class="carte" id="revisions">
   <h2>Révisions</h2>

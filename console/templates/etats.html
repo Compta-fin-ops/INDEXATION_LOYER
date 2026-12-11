@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block titre %}États · Console des loyers{% endblock %}
+{% macro pct(x) %}{% if x is none %}—{% else %}{{ ('%+.2f' | format(x * 100)) | replace('.', ',') | replace('-', '−') }} %{% endif %}{% endmacro %}
+{% block contenu %}
+<h1>États</h1>
+<p class="sous-titre">Les documents à remettre au client ou à retravailler : loyers des douze prochains mois, situation des loyers, état annuel des réindexations. En PDF pour le client, en Excel pour retravailler les chiffres.</p>
+
+<form method="get" action="/etats" class="recherche">
+  <label class="choix">Périmètre
+    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Tout le portefeuille</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+  <label class="choix">Douze mois à partir de
+    <input type="month" name="debut" value="{{ debut }}" onchange="this.form.requestSubmit()"></label>
+  <input type="hidden" name="annee" value="{{ annee }}">
+  <button type="submit">Afficher</button>
+</form>
+
+<div class="carte">
+  <div class="titre-actions"><h2 style="margin: 0">Loyers des douze prochains mois, {{ mois[0] }} à {{ mois[-1] }}</h2>
+    <span><a class="bouton" href="/etats/loyers-12-mois.pdf?dossier={{ dossier }}&amp;debut={{ debut }}">PDF</a> <a class="bouton" href="/etats/loyers-12-mois.xlsx?dossier={{ dossier }}&amp;debut={{ debut }}">Excel</a></span></div>
+  {% if societes %}
+  <div class="tuiles chaine" style="margin-top: 14px">
+    <div class="tuile"><div class="libelle">Loyers en vigueur, annualisés</div><div class="valeur">{{ ensemble.actuel | eur }}</div><div class="note">{{ ensemble.nb }} bail/baux, hors taxes et hors charges</div></div>
+    <div class="tuile"><div class="libelle">Loyers de la période</div><div class="valeur">{{ ensemble.total | eur }}</div><div class="note">{{ mois[0] }} à {{ mois[-1] }}</div></div>
+    <div class="tuile bon"><div class="libelle">Apport des réindexations</div><div class="valeur">{{ ensemble.impact | eur }}</div><div class="note">{{ pct(ensemble.impact_pct) }} · {{ ensemble.nb_reindexes }} bail/baux réindexé(s) dans la période</div></div>
+    <div class="tuile {{ 'attention' if ensemble.nb_non_publiees }}"><div class="libelle">Indices non publiés</div><div class="valeur">{{ ensemble.nb_non_publiees }}</div><div class="note">réindexation(s) comptée(s) sans hausse</div></div>
+  </div>
+  <div class="defile"><table>
+    <thead><tr><th>Bail</th><th class="num">Loyer annuel en vigueur</th><th>Réindexation dans la période</th><th class="num">Loyer annuel en fin de période</th><th class="num">Loyers de la période</th><th class="num">Apport</th><th class="num">Écart Pennylane</th></tr></thead>
+    <tbody>
+    {% for s in societes %}
+    {% if societes | length > 1 %}<tr class="groupe"><td colspan="7" class="fort"><a href="/etats?dossier={{ s.code }}&amp;debut={{ debut }}">{{ s.nom }}</a></td></tr>{% endif %}
+    {% for l in s.lignes %}{% set b = l.bail %}
+    <tr>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}{% if l.sortie %}<div class="discret petit">sortie le {{ l.sortie | date_fr }}</div>{% endif %}</td>
+      <td class="num">{{ l.actuel | eur2 }}</td>
+      <td class="petit">{% for r in l.reindexations %}<div>{{ r.date | date_fr }} · {% if r.gel %}<span class="pastille info">Gel</span>{% elif r.connu %}{{ r.indice | replace('-', ' ') }}{% else %}<span class="pastille neutre">{{ r.indice | replace('-', ' ') }} non publié</span> <span class="discret">comptée sans hausse</span>{% endif %}</div>{% else %}<span class="discret">aucune</span>{% endfor %}</td>
+      <td class="num">{{ l.fin | eur2 }}</td>
+      <td class="num fort">{{ l.total | eur2 }}</td>
+      <td class="num {{ 'positif' if l.impact > 0.005 }}">{% if l.impact | abs >= 0.005 %}{{ l.impact | eur2 }}<div class="discret petit">{{ pct(l.impact_pct) }}</div>{% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="num {{ 'negatif' if l.ecart_pennylane is not none and l.ecart_pennylane | abs > 1 }}">{% if l.ecart_pennylane is none %}<span class="discret">—</span>{% elif l.ecart_pennylane | abs <= 1 %}<span class="discret">aucun</span>{% else %}{{ l.ecart_pennylane | eur }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% if societes | length > 1 %}<tr class="total"><td class="fort">Total {{ s.nom }}</td><td class="num fort">{{ s.total.actuel | eur }}</td><td></td><td class="num fort">{{ s.total.fin | eur }}</td><td class="num fort">{{ s.total.total | eur }}</td><td class="num fort">{{ s.total.impact | eur }}</td><td></td></tr>{% endif %}
+    {% endfor %}
+    <tr class="total"><td class="fort">Total</td><td class="num fort">{{ ensemble.actuel | eur }}</td><td></td><td class="num fort">{{ ensemble.fin | eur }}</td><td class="num fort">{{ ensemble.total | eur }}</td><td class="num fort">{{ ensemble.impact | eur }}<div class="discret petit">{{ pct(ensemble.impact_pct) }}</div></td><td></td></tr>
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Loyers hors taxes et hors charges. « Apport » : les loyers de la période, moins la même période au loyer en vigueur aujourd'hui. <span class="fort">Hypothèse : {{ HYPOTHESE[0] | lower }}{{ HYPOTHESE[1:] }}</span> Un mois compte pour un douzième du loyer annuel, au prorata des jours quand le loyer change en cours de mois. « Écart Pennylane » : attendu moins facturé annualisé, charges comprises, d'après la dernière lecture ; le détail est sur la page <a href="/controle{{ '?dossier=' ~ dossier if dossier }}">Contrôle Pennylane</a>. L'Excel ajoute le détail mois par mois.</p>
+  {% else %}<p class="discret" style="margin: 14px 0 0">Aucun bail suivi sur ce périmètre.</p>{% endif %}
+</div>
+
+<div class="deux">
+  <div class="carte">
+    <h2>Situation des loyers à date</h2>
+    <p class="petit" style="margin-top: 0">Pour le gérant : loyers réindexés depuis douze mois, réindexations à venir avec ou sans indice publié, dépôts de garantie.</p>
+    <ul class="liste">
+    {% for code, nom in noms.items() if not dossier or code == dossier %}<li><span>{{ nom }}</span><span><a href="/dossiers/{{ code }}/situation-loyers.pdf">PDF</a> · <a href="/etats/situation-loyers.xlsx?dossier={{ code }}">Excel</a></span></li>{% endfor %}
+    {% if not dossier and noms | length > 1 %}<li><span class="fort">Tout le portefeuille</span><span><a href="/etats/situation-loyers.xlsx">Excel</a></span></li>{% endif %}
+    </ul>
+  </div>
+  <div class="carte">
+    <div class="titre-actions"><h2 style="margin: 0">Réindexations de l'année</h2>
+      <form method="get" action="/etats"><input type="hidden" name="dossier" value="{{ dossier }}"><input type="hidden" name="debut" value="{{ debut }}">
+        <select name="annee" onchange="this.form.requestSubmit()" aria-label="Année">{% for a in annees %}<option{{ ' selected' if a == annee }}>{{ a }}</option>{% endfor %}</select></form></div>
+    <p class="petit">Réindexations passées et à venir de l'année {{ annee }} : indices, coefficient, loyers avant et après, suite donnée et date du courrier.</p>
+    <ul class="liste">
+    {% for code, nom in noms.items() if not dossier or code == dossier %}<li><span>{{ nom }}</span><span><a href="/dossiers/{{ code }}/etat-revisions.pdf?annee={{ annee }}">PDF</a> · <a href="/etats/etat-reindexations.xlsx?dossier={{ code }}&amp;annee={{ annee }}">Excel</a></span></li>{% endfor %}
+    {% if not dossier and noms | length > 1 %}<li><span class="fort">Tout le portefeuille</span><span><a href="/etats/etat-reindexations.xlsx?annee={{ annee }}">Excel</a></span></li>{% endif %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

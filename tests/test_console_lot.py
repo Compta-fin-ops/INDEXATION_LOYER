@@ -191,7 +191,7 @@ def test_lot_simule_dans_la_base_de_test(base):
     _, c, cx, chemin = base(True, PARAMETRES)
     page = c.get("/creations").text
     choix = _choix(page)
-    assert "3 création(s) prête(s) sur 3 proposée(s)" in page and len(choix) == 3
+    assert 'Prêts à créer <span class="compteur">3</span>' in page and len(choix) == 3
     assert sorted(x.split(":")[1] for x in choix) == ["abonnement", "abonnement", "facture"]
     # le nombre saisi doit être celui des cases cochées ; rien ne part sinon
     assert c.post("/creations", data={"choix": choix, "confirmation": "2"}).status_code == 400
@@ -208,7 +208,7 @@ def test_lot_simule_dans_la_base_de_test(base):
     f = cx.execute("SELECT * FROM factures").fetchone()
     assert f["reference"] == "console-HALLES-B01-rappel-2026-04-01"
     bail = c.get("/baux/1").text
-    assert "Rappel de la révision du 01/04/2026, créé par la console" in bail and "Déjà créé" in bail
+    assert "Rappel de la révision du 01/04/2026, créé par la console" in bail and "Facturé</span>" in bail
     assert "Rappel de la révision" not in c.get("/baux/2").text
     # l'abonnement simulé garde ses paramètres : il servira de modèle à la période suivante
     cree = cx.execute("SELECT * FROM abonnements WHERE id>=800000 AND customer_id=4242").fetchone()

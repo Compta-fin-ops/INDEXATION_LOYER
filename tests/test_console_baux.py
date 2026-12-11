@@ -403,7 +403,7 @@ def test_courriers_en_lot_et_etat_annuel(console, indices):
                         for t, v in {**ILC, "2026-T4": 139.00}.items()], indices)
     c.post(f"/baux/{bail_id}/revisions/4", data={"decision": "Geler – sans rattrapage", "commentaire": "accord du bailleur"})
     page = c.get("/courriers?horizon=180").text
-    assert "2 courrier(s)" in page and "Opticien Durand" in page and "Gel" in page
+    assert 'À envoyer <span class="compteur">2</span>' in page and "Opticien Durand" in page and "Gel" in page
     r = c.get("/courriers/lot.zip?horizon=180")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
     noms = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
@@ -415,7 +415,9 @@ def test_courriers_en_lot_et_etat_annuel(console, indices):
     d = cx.execute("SELECT * FROM decisions WHERE bail_id=? AND numero=4", (bail_id,)).fetchone()
     assert (d["decision"], d["commentaire"], d["courrier_le"]) == ("Geler – sans rattrapage", "accord du bailleur", "2026-12-22")
     page = c.get("/courriers?horizon=180").text
-    assert "1 courrier(s)" in page and "Boulangerie Martin" not in page
+    a_envoyer, envoyes = page.split("En attente de l'indice")[0], page.split("Envoyés <span")[1]
+    assert 'À envoyer <span class="compteur">1</span>' in page and "Boulangerie Martin" not in a_envoyer
+    assert "Boulangerie Martin" in envoyes and "22/12/2026" in envoyes
     assert "illisible" in c.post("/courriers", data={"envoye_le": "demain", "revision": ["2:4"]}, follow_redirects=False).headers["location"]
     assert c.get("/courriers?dossier=HALLES&horizon=180").status_code == 200
     # état annuel : une ligne par bail, la révision de l'année et la suite donnée

@@ -49,13 +49,22 @@ de l'ancien classeur. Un test vérifie que la console retrouve, bail par bail, l
 | Édition | Où | Contenu |
 |---|---|---|
 | Courrier d'une révision | Page du bail, tableau « Révisions » | Un PDF : application, gel ou attente d'indice. Le calcul de l'indice, puis un tableau avant / après : loyer annuel HT, loyer, provision sur charges et TVA par échéance, montant TTC à régler. Si le montant change, un paragraphe demande d'ajuster le virement permanent |
-| Courriers en lot | Page « Réindexations », étape 2 « Courriers à envoyer » | Un ZIP d'un PDF par locataire, pour toutes les révisions à préparer ; puis la date d'envoi, posée d'un geste sur les courriers cochés |
-| Situation des loyers à ce jour | Page du dossier, bloc « Éditions », ou page « Baux » | Un PDF d'information pour le gérant, chaque ligne datée par sa date de réindexation : loyers réindexés sur douze mois (ancien et nouveau loyer, écart annuel), réindexations à venir avec indice publié, réindexations dont l'indice n'est pas publié, autres baux |
+| Courriers en lot | Page « Courriers » | Un ZIP d'un PDF par locataire, pour toutes les révisions à préparer ; puis la date d'envoi, posée d'un geste sur les courriers cochés |
+| Loyers des douze prochains mois | Page « États » | Par société ou pour le portefeuille, en PDF et en Excel : loyer en vigueur, réindexation de la période, loyer en fin de période, loyers de la période, apport des réindexations en € et en %, écart de facturation Pennylane ; l'Excel ajoute les douze mois en colonnes. Voir plus bas |
+| Situation des loyers à ce jour | Page « États » (PDF et Excel), ou page du dossier, bloc « Éditions » | Un PDF d'information pour le gérant, chaque ligne datée par sa date de réindexation : loyers réindexés sur douze mois (ancien et nouveau loyer, écart annuel), réindexations à venir avec indice publié, réindexations dont l'indice n'est pas publié, autres baux |
 | Relevé des factures d'un bail | Page du bail, bloc « Dernières factures » | Un PDF : les factures émises sur douze mois, montant TTC, réglé, reste dû, total. Brouillons, avoirs et devis écartés |
 | Courrier de demande de régularisation | Page du bail, quand un solde reste dû | Le relevé, précédé d'une lettre cordiale : solde dû, montant TTC actuel de l'échéance pour ajuster un virement permanent. Le reste dû est celui de Pennylane : lettrer avant d'envoyer |
-| État annuel des révisions | Page du dossier, bloc « Éditions » | Un PDF par société et par année : pour chaque bail la révision de l'année, les indices, le coefficient, le loyer avant et après, la suite donnée, et le total |
+| État annuel des révisions | Page « États » (PDF et Excel), ou page du dossier, bloc « Éditions » | Un PDF par société et par année, un Excel par société ou pour le portefeuille : pour chaque bail la révision de l'année, les indices, le coefficient, le loyer avant et après, la suite donnée, et le total |
 
 La console édite ; elle n'envoie rien. La date d'envoi d'un courrier est celle que vous posez.
+
+**Loyers des douze prochains mois.** Douze mois civils, à partir du mois suivant par défaut (le premier mois se
+choisit sur la page). Loyers hors taxes et hors charges. Un mois compte pour un douzième du loyer annuel, au prorata
+des jours quand le loyer change ou que le locataire sort en cours de mois. « Apport des réindexations » : les loyers
+de la période, moins la même période au loyer en vigueur aujourd'hui. **Hypothèse unique, écrite sur chaque état :
+une réindexation dont l'indice n'est pas encore publié est comptée sans hausse.** Aucune variation d'indice n'est
+anticipée ; le chiffre est un plancher, pas une prévision. « Écart Pennylane » : attendu moins facturé annualisé,
+charges comprises, d'après la dernière lecture (le détail est sur la page « Contrôle Pennylane »).
 
 ### Bail à loyer fixe, sans indexation
 
@@ -66,7 +75,7 @@ Le champ « Indice » d'un bail accepte « Sans indexation » : le bail ne prév
 | Loyer en vigueur | Le loyer initial, inchangé |
 | Réindexations, courriers | Aucun : le bail n'apparaît ni dans les indices attendus ni dans les courriers à envoyer |
 | Listes | Pastille « Loyer fixe » dans la colonne « Prochaine réindexation » ; filtre « Indice », « Sans indexation (loyer fixe) » |
-| Abonnement Pennylane | Proposé pour douze mois, au même loyer, à renouveler chaque année : c'est le point de contrôle annuel. Il apparaît à l'étape 3 des réindexations, ligne « Renouvellement, sans réindexation » |
+| Abonnement Pennylane | Proposé pour douze mois, au même loyer, à renouveler chaque année : c'est le point de contrôle annuel. Il apparaît sur la page « Abonnements », et dans les réindexations à la ligne « Renouvellement, sans réindexation » |
 | Contrôles | Inchangés : montant facturé, TVA, périodicité, terme de l'abonnement, produits |
 | Mention sur la facture | « Loyer fixe, sans clause d'indexation », puis le loyer de base et le premier loyer |
 
@@ -95,7 +104,7 @@ Ce que la console en fait :
   verser (ou la somme restituée). L'ancien dépôt n'y est pas cité. Le dépôt de départ est le montant détenu
   s'il a été constaté avant la révision, à défaut le nombre de mois de l'ancien loyer : un complément oublié
   aux révisions précédentes est donc rattrapé.
-- **Page « Réindexations »** : sous le loyer, « dépôt +… » quand la révision appelle un complément.
+- **Pages « Réindexations » et « Courriers »** : sous le loyer, le dépôt réajusté quand la révision appelle un complément.
 - **Page de la société** : carte « Dépôts de garantie » (détenu, dû, compléments à appeler, sommes à
   restituer, montants détenus non renseignés). **Situation des loyers** en PDF : section 5, bail par bail.
 - **Écart « Dépôt de garantie »** sur le bail : complément à appeler ou somme à restituer (à traiter), montant
@@ -263,18 +272,32 @@ les deux sont à sauvegarder, et aucun n'est versionné.
 
 ## Se repérer dans la console
 
-Trois niveaux, toujours les mêmes.
+Le menu suit les tâches, une page par action. Le référentiel est à part, en petit en haut à droite.
 
-| Niveau | Ce qu'on y trouve |
-|---|---|
-| Accueil « Réindexations » | La campagne, toutes sociétés : ce qui reste à faire, par étape |
-| « Baux » | Tous les baux, par société, avec les filtres et les deux tuiles de contrôle : « À corriger », « À régulariser » |
-| Société, à onglets | « Baux » (le même tableau, pour elle seule, les éditions, « Nouveau bail »), « Clients Pennylane » (rattachement), « Connexion Pennylane » (jetons, test, environnement de test), « Société » (coordonnées) |
-| Bail | « À faire sur ce bail » en tête, puis loyer attendu et facturation, écarts, abonnement proposé, révisions, factures, pièces et historique |
+```
+ À faire │ Réindexations │ Courriers │ Abonnements │ Contrôle Pennylane │ États          Baux · Journal · Réglages
+ accueil   calendrier       prévenir     créer          tout est cohérent ?   remettre     (référentiel)
+```
 
-Le menu du haut suit le travail, pas les outils : « Réindexations » (la campagne, toutes sociétés, page
-d'ouverture), « Baux » (le portefeuille et ses contrôles), « Journal » (ce qui a été envoyé à Pennylane), « Réglages »
-(ce qui ne sert pas tous les jours : sociétés et état de leur connexion, import, indices INSEE, comptes).
+| Page | Question à laquelle elle répond | Ce qu'on y fait |
+|---|---|---|
+| À faire (accueil) | Que dois-je faire aujourd'hui ? | Quatre compteurs cliquables : courriers à envoyer, abonnements à créer (et bloqués, à borner), écarts avec Pennylane, indices attendus ; impayés et dépôts à régulariser ; les prochaines réindexations |
+| Réindexations | Où en est chaque réindexation ? | Lecture seule : le calendrier, une ligne par réindexation, de l'indice à l'abonnement. Les pastilles mènent aux pages d'action |
+| Courriers | Quels locataires prévenir ? | À envoyer (ZIP, puis datage des courriers cochés), réindexations passées dont l'envoi n'a pas été daté, en attente d'indice, envoyés |
+| Abonnements | Quels abonnements créer ? | Prêts à créer (en lot, ou un à un avec « Voir et créer »), bloqués avec leur motif, pas encore créables avec la condition et la date, à jour, dernières créations |
+| Contrôle Pennylane | Tout est-il cohérent ? | Un statut par société (dernière lecture, attendu, facturé, écart), puis les écarts regroupés par nature ; impayés et dépôts à part, sous « Suivi des locataires » |
+| États | Que remettre au client ? | Loyers des douze prochains mois, situation des loyers, état annuel des réindexations ; par société ou portefeuille ; PDF et Excel |
+| Baux | Le portefeuille | Tous les baux, par société, avec les filtres « À corriger », « À régulariser » |
+| Journal | Qu'a-t-on envoyé à Pennylane ? | Chaque création, son corps, la réponse de Pennylane |
+| Réglages | Ce qui ne sert pas tous les jours | Sociétés et connexion, import, indices INSEE, comptes |
+
+La société, à onglets : « Baux » (le même tableau, pour elle seule, les éditions, « Nouveau bail »), « Clients
+Pennylane » (rattachement), « Connexion Pennylane » (jetons, test, environnement de test), « Société » (coordonnées).
+
+**La fiche du bail** s'ouvre sur son cycle : client Pennylane, réindexation, courrier au locataire, abonnement
+suivant, rappel de loyer, dépôt de garantie. Chaque étape a son état et, s'il y a quelque chose à faire, le bouton
+qui mène à la page où cela se fait. Suivent le loyer attendu et la facturation, le dépôt, les écarts, les
+révisions, les factures, les pièces et l'historique. Une étape sans action dit ce qu'elle attend.
 
 ### La page « Réindexations »
 
@@ -288,21 +311,19 @@ propose de créer dans Pennylane, quelle qu'en soit la date. Chaque ligne se lit
  publié           envoyé le …                     créé
 ```
 
-| Tuile | Ce qu'elle compte | Ce qu'on y fait |
+| Tuile | Ce qu'elle compte | Où agir |
 |---|---|---|
-| 1 · Indice attendu | Révisions sans indice publié, dont celles dont la date est dépassée | Rien : attendre la publication |
-| 2 · Courriers à envoyer | Indice publié ou gel décidé, courrier pas encore daté | Télécharger le ZIP des courriers, puis dater les courriers cochés |
-| 3 · À créer dans Pennylane | Abonnements de la période suivante et factures de rappel, prêts ou bloqués ; abonnements en cours à borner | Cocher, confirmer par le nombre de cases, créer les brouillons |
-| Terminées | Locataire prévenu, abonnement suivant créé | — |
+| 1 · Indice attendu | Révisions sans indice publié, dont celles dont la date est dépassée | Rien : attendre la publication. La tuile filtre la liste |
+| 2 · Courriers à envoyer | Indice publié ou gel décidé, courrier pas encore daté | Page « Courriers » |
+| 3 · À créer dans Pennylane | Abonnements de la période suivante et factures de rappel, prêts ou bloqués ; abonnements en cours à borner | Page « Abonnements » |
+| Terminées | Locataire prévenu, abonnement suivant créé | La tuile filtre la liste |
 
-Une tuile filtre la liste et fait apparaître l'action en lot de son étape ; sans tuile choisie, la page est
-un état d'avancement. Une création bloquée affiche son motif, qui dit quoi faire dans Pennylane. Une création
-qui ne répercute aucune révision (abonnement arrivé à son terme, bail sans abonnement) a sa ligne,
-« Renouvellement, sans réindexation ». Un bail aux valeurs importées, que la console ne calcule pas, n'a pas
-de courrier : la colonne indique « hors console ». En bas de page, la situation des loyers de chaque société
-concernée, à remettre au gérant pour information.
+La page ne porte aucune action : elle est un état d'avancement. Une création qui ne répercute aucune révision
+(abonnement arrivé à son terme, bail sans abonnement) a sa ligne, « Renouvellement, sans réindexation ». Un bail aux
+valeurs importées, que la console ne calcule pas, n'a pas de courrier : la colonne indique « hors console ».
 
-Les anciennes adresses `/courriers` et `/creations` renvoient à l'étape correspondante.
+Les anciennes adresses renvoient à la bonne page : `/creations` et `/reindexations?etape=creer` vers
+« Abonnements », `/reindexations?etape=courrier` vers « Courriers ».
 
 ### Rattacher les baux à leurs clients Pennylane
 
@@ -361,15 +382,16 @@ La date d'effet et l'indice restent à saisir d'après le bail.
 ## Le principe de facturation : un abonnement par période d'indexation
 
 **Quand l'abonnement suivant est-il proposé ?** Dès que le loyer révisé est connu (indice publié) et que la période
-suivante est bien celle de la révision, jusqu'à quatre mois avant son début ; sinon, 45 jours avant le terme de
-l'abonnement en cours. La période suivante commence à la première échéance qui suit ce terme, calculée d'après le
+suivante est bien celle de la révision, quelle que soit l'échéance : l'abonnement démarre de toute façon à sa date ;
+sinon, 45 jours avant le terme de l'abonnement en cours. La période suivante commence à la première échéance qui suit ce terme, calculée d'après le
 début et la périodicité de l'abonnement en cours : un abonnement facturé le 1er et clos le 31/12 se poursuit le
-01/01. Hors de ces délais, le bouton « Créer l'abonnement suivant », en haut de la fiche du bail, ouvre la même
+01/01. Avant ce délai, « Préparer dès maintenant », sur la page « Abonnements », ouvre la même
 préparation, avec les mêmes contrôles.
 
-**Où créer l'abonnement ?** Trois accès : l'étape 3 de la page « Réindexations » (en lot, ou lien « Voir et créer »
-sur la ligne) ; « À faire sur ce bail », en tête de la fiche ; le bouton « Créer l'abonnement suivant », en haut de
-la fiche.
+**Où créer l'abonnement ?** Page « Abonnements » : en lot, ou un à un par « Voir et créer ». Elle dit aussi pourquoi
+un abonnement n'est pas encore créable (indice attendu, terme de l'abonnement en cours) et à partir de quand ; le
+lien « Préparer dès maintenant » ouvre la même préparation, avec les mêmes contrôles, avant ce délai. La fiche du
+bail mène à la même page de création depuis l'étape « Abonnement suivant » de son cycle.
 
 La question « comment changer le loyer à la date anniversaire » est réglée par la structure, pas par une
 intervention : chaque abonnement est créé avec un nombre d'occurrences (`recurring_rule.count`) qui s'arrête
@@ -508,7 +530,7 @@ Hors brouillon, plus personne ne relit la facture avant qu'elle parte. La consol
 
 - le choix d'un mode sans relecture se confirme par une case, et la modification est tracée ;
 - le mode s'affiche en bandeau sur la page de préparation de l'abonnement, en pastille rouge « sans relecture »
-  sur chaque ligne de l'étape 3 des réindexations, dans la confirmation du lot et sur la fiche de l'envoi ;
+  sur chaque ligne de la page « Abonnements », dans la confirmation du lot et sur la fiche de l'envoi ;
 - un mode différent de celui de l'abonnement en cours est signalé par un avertissement ;
 - le corps envoyé doit porter le mode réglé pour la société, sinon l'envoi est refusé ;
 - le mode que Pennylane renvoie est comparé au mode demandé, comme le montant : un écart est inscrit au journal.
@@ -647,7 +669,7 @@ demande donc aucune modification du bail. La page du bail affiche l'origine de c
 
 ### Créer en lot
 
-L'étape 3 de la page « Réindexations » liste tout ce que la console propose de créer, tous dossiers confondus, avec
+La page « Abonnements » liste tout ce que la console propose de créer, tous dossiers confondus, avec
 l'état de ses contrôles. Une ligne prête est cochée d'office, sauf si elle porte un avertissement. La
 confirmation consiste à saisir le nombre de lignes cochées. Chaque création passe ensuite par le même chemin
 qu'une création unitaire : contrôles rejoués, empreinte du corps, journal. Pennylane est relu une fois par

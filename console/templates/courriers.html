@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block titre %}Courriers · Console des loyers{% endblock %}
+{% macro loyer(l) %}{% set r = l.r %}
+  {% if l.indice == 'gel' %}{{ r.avant | eur2 }}<div class="discret">inchangé, gel décidé</div>
+  {% elif r and r.apres is not none %}{% if r.avant is not none %}<span class="discret">{{ r.avant | eur2 }} →</span> {% endif %}<span class="fort">{{ r.apres | eur2 }}</span>{% if r.variation is not none %}<div class="discret">{{ '%+.2f' | format(r.variation * 100) | replace('.', ',') }} %</div>{% endif %}
+  {% elif r and r.avant is not none %}{{ r.avant | eur2 }}{% else %}—{% endif %}
+  {% if r and r.depot and l.indice == 'publie' %}<div class="{{ 'negatif' if r.depot.ecart > 0 else 'discret' }}">dépôt porté à {{ r.depot.apres | eur2 }}</div>{% endif %}
+{% endmacro %}
+{% block contenu %}
+<h1>Courriers aux locataires</h1>
+<p class="sous-titre">Le courrier de réindexation s'édite dès que l'indice est publié ou le gel décidé. La console édite les PDF ; vous les envoyez, puis vous datez l'envoi ici.</p>
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+
+<form method="get" action="/courriers" class="recherche">
+  <label class="choix">Société
+    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+  <label class="choix">Réindexations sous
+    <select name="horizon" onchange="this.form.requestSubmit()">{% for h in (30, 60, 90, 180, 365) %}<option value="{{ h }}"{{ ' selected' if h == horizon }}>{{ h }} jours</option>{% endfor %}</select></label>
+  <button type="submit">Afficher</button>
+</form>
+
+<form method="post" action="/courriers">
+<input type="hidden" name="horizon" value="{{ horizon }}"><input type="hidden" name="dossier" value="{{ dossier }}">
+<div class="carte">
+  <h2>À envoyer <span class="compteur">{{ a_envoyer | length }}</span></h2>
+  {% if a_envoyer or non_dates %}
+  <div class="defile"><table>
+    <thead><tr><th></th><th>Réindexation</th><th>Bail</th><th>Indice</th><th class="num">Loyer annuel HT</th><th>Courrier</th></tr></thead>
+    <tbody>
+    {% for l in a_envoyer %}{% set b = l.bail %}{% set r = l.r %}
+    <tr>
+      <td><input type="checkbox" name="revision" value="{{ b.id }}:{{ r.numero }}" checked aria-label="Dater ce courrier"></td>
+      <td><span class="fort">{{ l.date | date_fr }}</span><div class="petit discret">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div></td>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
+      <td class="petit">{% if l.indice == 'gel' %}<span class="pastille info">Gel décidé</span>{% else %}<span class="pastille ok">Publié</span>{% endif %}<div class="discret">{{ r.indice | replace('-', ' ') }}</div></td>
+      <td class="num petit">{{ loyer(l) }}</td>
+      <td class="petit"><a class="fort" href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">Voir le PDF</a></td>
+    </tr>
+    {% endfor %}
+    {% for l in non_dates %}{% set b = l.bail %}{% set r = l.r %}
+    <tr>
+      <td><input type="checkbox" name="revision" value="{{ b.id }}:{{ r.numero }}" aria-label="Dater ce courrier"></td>
+      <td><span class="fort">{{ l.date | date_fr }}</span><div class="petit negatif">réindexation passée</div></td>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
+      <td class="petit"><span class="pastille ok">Publié</span><div class="discret">{{ r.indice | replace('-', ' ') }}</div></td>
+      <td class="num petit">{{ loyer(l) }}</td>
+      <td class="petit"><span class="discret">envoi non daté</span> · <a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">PDF</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if a_envoyer %}<p class="actions"><a class="bouton" href="/courriers/lot.zip?horizon={{ horizon }}&amp;dossier={{ dossier }}">1. Télécharger les {{ a_envoyer | length }} courrier(s) (ZIP)</a></p>{% endif %}
+  <div class="confirmation" style="margin-top: 14px">
+    <label>{{ '2. ' if a_envoyer }}Une fois envoyés, dater les courriers cochés<input type="date" name="envoye_le" value="{{ aujourdhui.isoformat() }}" required style="width: 170px"></label>
+    <button type="submit">Dater comme envoyés</button>
+  </div>
+  <p class="discret petit" style="margin: 10px 0 0">Le ZIP contient un PDF par locataire, nommé avec le dossier, le bail et la date de réindexation. Décocher une ligne la laisse dans la liste.{% if non_dates %} Les réindexations passées dont l'envoi n'a jamais été daté ne sont pas cochées : les dater seulement si le courrier est bien parti.{% endif %}</p>
+  {% else %}<p class="discret" style="margin: 0">Aucun courrier à éditer sous {{ horizon }} jours{% if dossier %} pour cette société{% endif %}.</p>{% endif %}
+</div>
+</form>
+
+<div class="carte">
+  <h2>En attente de l'indice <span class="compteur">{{ attente | length }}</span></h2>
+  {% if attente %}
+  <div class="defile"><table>
+    <thead><tr><th>Réindexation</th><th>Bail</th><th>Indice attendu</th><th class="num">Loyer annuel en cours</th><th>Pourquoi pas encore</th></tr></thead>
+    <tbody>
+    {% for l in attente %}{% set b = l.bail %}
+    <tr>
+      <td><span class="fort">{{ l.date | date_fr }}</span><div class="petit {{ 'negatif' if l.jours < 0 else 'discret' }}">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div></td>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
+      <td class="petit">{% if l.indice == 'retard' %}<span class="pastille bloquant">En retard</span>{% else %}<span class="pastille neutre">Attendu</span>{% endif %}<div class="discret">{{ l.r.indice | replace('-', ' ') }}</div></td>
+      <td class="num petit">{{ l.r.avant | eur2 if l.r.avant is not none else b.loyer_attendu_annuel | eur2 }}</td>
+      <td class="pourquoi">Le courrier s'édite dès la publication de l'indice {{ l.r.indice | replace('-', ' ') }}.{% if l.jours < 0 %} La date est passée : l'ancien loyer reste facturé, un rappel sera dû.{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="discret" style="margin: 0">Aucun indice attendu sous {{ horizon }} jours.</p>{% endif %}
+</div>
+
+<div class="carte">
+  <h2>Envoyés <span class="compteur">{{ envoyes | length }}</span></h2>
+  {% if envoyes %}
+  <div class="defile"><table>
+    <thead><tr><th>Envoyé le</th><th>Réindexation</th><th>Bail</th><th class="num">Loyer annuel HT</th><th>Courrier</th></tr></thead>
+    <tbody>
+    {% for l in envoyes %}{% set b = l.bail %}
+    <tr><td class="fort">{{ l.r.courrier_le | date_fr }}</td><td>{{ l.date | date_fr }}</td>
+      <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
+      <td class="num petit">{{ loyer(l) }}</td>
+      <td class="petit"><a href="/baux/{{ b.id }}/revisions/{{ l.r.numero }}/courrier.pdf">PDF</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Une date d'envoi se corrige dans le tableau des révisions du bail.</p>
+  {% else %}<p class="discret" style="margin: 0">Aucun courrier daté pour les réindexations affichées.</p>{% endif %}
+</div>
+{% endblock %}

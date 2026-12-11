@@ -24,7 +24,6 @@ GRAVITES = ("bloquant", "a_traiter", "info")
 LIBELLE_GRAVITE = {"bloquant": "Bloquant", "a_traiter": "À traiter", "info": "Information"}
 TOLERANCE_ANNUELLE = 1.0          # euro : absorbe les arrondis d'échéance
 DELAI_RENOUVELLEMENT = 45         # jours avant le terme d'un abonnement
-DELAI_ANTICIPATION = 120          # dès que le loyer révisé est connu, la période suivante se prépare jusqu'à quatre mois avant
 DELAI_BROUILLON = 7               # jours au-delà desquels une facture en brouillon est signalée
 # la liste des factures clients de Pennylane contient aussi ces documents, qui ne sont pas des factures dues
 # taux de TVA admis sur un bail et code Pennylane correspondant (énumération vat_rate de l'API) ;
@@ -265,9 +264,9 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
                   action="Raccourcir l'abonnement dans Pennylane, puis actualiser")
         elif fin and s.suivant is None and (
                 echeance_suivante(c) - aujourdhui <= timedelta(days=DELAI_RENOUVELLEMENT)
-                # loyer révisé déjà connu, et la période suivante est bien celle de la révision : inutile d'attendre le terme
-                or (bail.get("loyer_prochain_annuel") is not None and prochaine is not None and echeance_suivante(c) >= prochaine
-                    and echeance_suivante(c) - aujourdhui <= timedelta(days=DELAI_ANTICIPATION))):
+                # loyer révisé déjà connu, et la période suivante est bien celle de la révision : elle se prépare dès la
+                # publication de l'indice, quelle que soit l'échéance
+                or (bail.get("loyer_prochain_annuel") is not None and prochaine is not None and echeance_suivante(c) >= prochaine)):
             e("RENOUVELLEMENT", "a_traiter",
               f"Abonnement en cours jusqu'au {_fr(fin)} : préparer la période du {_fr(echeance_suivante(c))}",
               detail=("Loyer révisé connu : " + _eur(bail["loyer_prochain_annuel"]) + " par an."

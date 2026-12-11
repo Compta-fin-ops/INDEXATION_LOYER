@@ -190,8 +190,10 @@ def test_pages_et_api(base_demo):
     bloquants = c.get("/api/ecarts?gravite=bloquant").json()
     assert bloquants and all(e["gravite"] == "bloquant" for e in bloquants)
     cible = next(e for e in bloquants if e["type"] == "REVISION_NON_REPERCUTEE")
-    page = c.get(f"/baux/{cible['bail_id']}").text
-    assert "billing_subscriptions" in page and "Rappel de loyer" in page and "recurring_rule" in page
+    page = c.get(f"/baux/{cible['bail_id']}").text                 # la fiche dit l'étape, la page de création montre le corps
+    assert "Cycle du bail" in page and "Rappel de loyer" in page and f"/baux/{cible['bail_id']}/abonnement" in page
+    creation = c.get(f"/baux/{cible['bail_id']}/abonnement").text
+    assert "billing_subscriptions" in creation and "recurring_rule" in creation
     assert c.post("/actions/synchroniser", follow_redirects=False).status_code == 303
 
 
@@ -329,25 +331,33 @@ def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
     simulation.charger_demo(db.connecter(chemin), AUJ)
     c = client_connecte(creer_app(chemin, AUJ), chemin)
     accueil = c.get("/baux").text
-    menu = accueil.split("</nav>")[0]
-    for lien in ('href="/"', 'href="/baux"', 'href="/envois"', 'href="/reglages"'):
+    entete = accueil.split("</header>")[0]
+    menu = entete.split('aria-label="Menu">')[1]
+    # le menu suit les tâches ; le référentiel (baux, journal, réglages) est à part, en petit
+    taches = ["À faire", "Réindexations", "Courriers", "Abonnements", "Contrôle Pennylane", "États"]
+    assert [menu.index(f">{x}<") for x in taches] == sorted(menu.index(f">{x}<") for x in taches)
+    for lien in ('href="/"', 'href="/reindexations"', 'href="/courriers"', 'href="/abonnements"', 'href="/controle"', 'href="/etats"'):
         assert lien in menu
-    assert menu.index("Réindexations") < menu.index(">Baux<") and "<h1>Réindexations</h1>" in c.get("/").text   # on ouvre sur le pilotage
-    assert "/courriers" not in menu and "/creations" not in menu               # deux étapes de la page « Réindexations »
-    # la page « Réindexations » : une ligne par révision, les étapes en tuiles, l'action en lot à son étape
-    page = c.get("/reindexations").text
-    for texte in ("1 · Indice attendu", "2 · Courriers à envoyer", "3 · À créer dans Pennylane", "Terminées", "Informer les bailleurs"):
+    for lien in ('href="/baux"', 'href="/envois"', 'href="/reglages"'):
+        assert lien in entete and lien not in menu
+    assert "<h1>À faire</h1>" in c.get("/").text                                # on ouvre sur ce qu'il y a à faire
+    # la page « Réindexations » : un calendrier en lecture, une ligne par révision ; les actions ont leur page
+    page = c.get("/reindexations").text.split("</header>")[1]
+    for texte in ("1 · Indice attendu", "2 · Courriers à envoyer", "3 · À créer dans Pennylane", "Terminées"):
         assert texte in page
-    assert 'name="choix"' not in page and "Renouvellement" in page             # état d'avancement : rien à cocher
+    assert 'name="choix"' not in page and "<form method=\"post\"" not in page and "Renouvellement" in page
     attente = c.get("/reindexations?etape=indice").text
     assert "Attendu</span>" in attente and "À créer</span>" not in attente and "après l'indice" in attente
-    creer = c.get("/reindexations?etape=creer&dossier=MOULIN").text
+    creer = c.get("/abonnements?dossier=MOULIN").text
     assert 'name="choix"' in creer and "Créer les brouillons cochés" in creer and "SCI des Halles" not in creer.split("<table")[1]
-    assert creer.index("À créer</span>") < creer.index("Bloqué</span>")          # ce qui peut partir d'abord
-    for ancienne, etape in (("/creations", "etape=creer"), ("/courriers?horizon=180", "etape=courrier")):
+    assert creer.index('id="prets"') < creer.index('id="bloques"') < creer.index('id="plus-tard"')     # ce qui peut partir d'abord
+    for ancienne, cible in (("/creations", "/abonnements"), ("/reindexations?etape=creer", "/abonnements"),
+                            ("/reindexations?etape=courrier&horizon=180", "/courriers?horizon=180"), ("/?etape=creer", "/abonnements")):
         r = c.get(ancienne, follow_redirects=False)
-        assert r.status_code == 303 and etape in r.headers["location"]
-    assert 'href="/indices"' not in accueil.split("</nav>")[0]                 # les indices sont rangés dans les réglages
+        assert r.status_code == 303 and r.headers["location"] == cible, ancienne
+    for url in ("/courriers", "/controle", "/etats", "/etats?dossier=MOULIN"):
+        assert c.get(url).status_code == 200, url
+    assert 'href="/indices"' not in entete                 # les indices sont rangés dans les réglages
     societe = c.get("/dossiers/MOULIN").text
     assert '<nav class="onglets">' in societe and "/dossiers/MOULIN/clients" in societe and "Loyers facturés" not in societe
     assert "Sans bail</span>" in societe and "Nouveau bail" in societe and "Situation des loyers à ce jour" in societe
@@ -361,6 +371,11 @@ def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
     # fiche du bail : ce qu'il y a à faire d'abord, le client par son nom
     cible = next(e for e in c.get("/api/ecarts?gravite=bloquant").json() if e["type"] == "REVISION_NON_REPERCUTEE")
     fiche = c.get(f"/baux/{cible['bail_id']}").text
-    assert "À faire sur ce bail" in fiche and "Préparer l'abonnement" in fiche.replace("&#39;", "'") and "Préparer le rappel" in fiche
-    assert fiche.index("À faire sur ce bail") < fiche.index("Loyer attendu") < fiche.index('id="factures"') < fiche.index("Pièces jointes")
-    assert "Corps exact de la requête" in fiche and cible["locataire"] in fiche
+    assert "Cycle du bail" in fiche and "Ouvrir la facture de rappel" in fiche and f'href="/baux/{cible['bail_id']}/abonnement"' in fiche
+    cycle = fiche.split("Cycle du bail")[1].split('<div class="deux">')[0]
+    assert [cycle.index(x) for x in ("Client Pennylane", "Réindexation", "Courrier au locataire", "Abonnement suivant", "Rappel de loyer",
+                                     "Dépôt de garantie")] == sorted(cycle.index(x) for x in ("Client Pennylane", "Réindexation",
+                                     "Courrier au locataire", "Abonnement suivant", "Rappel de loyer", "Dépôt de garantie"))
+    assert fiche.index("Cycle du bail") < fiche.index("Loyer attendu") < fiche.index('id="factures"') < fiche.index("Pièces jointes")
+    assert "Créer l'abonnement suivant" not in fiche.replace("&#39;", "'") and cible["locataire"] in fiche     # une action, une page
+    assert "Corps exact de la requête" in c.get(f"/baux/{cible['bail_id']}/abonnement").text

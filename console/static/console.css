@@ -181,3 +181,27 @@ label.choix-mode { display: flex; gap: 10px; align-items: flex-start; padding: 7
 label.choix-mode input { margin-top: 4px; }
 button.danger { border-color: var(--rouge); color: var(--rouge); }
 button.danger:hover { background: var(--rouge-doux); }
+
+/* v0.32 : menu par tâche, cycle de vie du bail, pages d'action */
+.entete-int.menu { min-height: 0; padding-bottom: 8px; }
+nav.principal a { font-weight: 600; font-size: 14.5px; padding: 7px 14px; }
+nav.secondaire a { padding: 4px 8px; font-size: 12.5px; }
+.entete-droite { flex-wrap: wrap; }
+.cycle { display: grid; grid-template-columns: 170px 150px 1fr auto; gap: 0; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
+.cycle > div { padding: 9px 12px; border-top: 1px solid var(--trait); display: flex; align-items: center; }
+.cycle > div:nth-child(-n+4) { border-top: none; }
+.cycle .nom { font-weight: 600; }
+.cycle .action { justify-content: flex-end; }
+@media (max-width: 900px) { .cycle { grid-template-columns: 1fr 1fr; } .cycle > div:nth-child(-n+4) { border-top: 1px solid var(--trait); }
+  .cycle > div:nth-child(-n+2) { border-top: none; } }
+.pourquoi { color: var(--discret); font-size: 12.5px; }
+.compteur { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 6px; border-radius: 99px; background: var(--marque-doux);
+  color: var(--marque); font-size: 12px; text-align: center; }
+.tuiles.accueil { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .tuiles.accueil { grid-template-columns: repeat(2, 1fr); } }
+.tuile .aller { margin-top: 8px; font-weight: 600; color: var(--marque); font-size: 13px; }
+.societes-etat { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 20px; }
+details.replie > summary { cursor: pointer; font-weight: 600; }
+.motif { color: var(--rouge); margin-top: 2px; }
+tr.total td { border-top: 2px solid var(--trait); background: var(--fond); }
+tr.groupe td { background: var(--marque-doux); color: var(--marque); padding-top: 7px; padding-bottom: 7px; }

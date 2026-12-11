@@ -1,0 +1,61 @@
+{% extends "base.html" %}{% import "_ecart.html" as E with context %}
+{% block titre %}Contrôle Pennylane · Console des loyers{% endblock %}
+{% block contenu %}
+<h1>Contrôle Pennylane</h1>
+<p class="sous-titre">Ce que Pennylane facture, comparé à ce que prévoit chaque bail, d'après la dernière lecture. Une société est conforme quand il ne reste aucun écart bloquant ni à traiter.</p>
+{% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}. Le contrôle de cette société porte sur une lecture ancienne.</div>{% endfor %}
+
+<div class="carte">
+  <h2>Par société</h2>
+  <div class="defile"><table>
+    <thead><tr><th>Société</th><th>Dernière lecture de Pennylane</th><th class="num">Baux</th><th class="num">Attendu annuel</th><th class="num">Facturé annualisé</th><th class="num">Écart</th><th>Statut</th></tr></thead>
+    <tbody>
+    {% for s in societes %}{% set d = s.a.dossier %}
+    <tr>
+      <td><a class="fort" href="/dossiers/{{ d.code }}">{{ d.nom }}</a></td>
+      <td class="petit">{% if s.collecte and s.collecte.message %}<span class="negatif">échec le {{ s.collecte.horodatage[:10] | date_fr }}</span>{% elif d.derniere_synchro %}{{ d.derniere_synchro[:10] | date_fr }} à {{ d.derniere_synchro[11:16] }}{% elif not s.raccorde and d.source_referentiel != 'portefeuille fictif' %}<span class="discret">non raccordée</span>{% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="num">{{ s.a.nb_baux }}</td>
+      <td class="num">{{ s.a.attendu_annuel | eur }}</td>
+      <td class="num">{{ s.a.facture_annuel | eur }}</td>
+      <td class="num {{ 'negatif' if s.a.ecart_annuel | abs > 1 }}">{{ s.a.ecart_annuel | eur }}</td>
+      <td>{% if s.bloquants %}<a href="?dossier={{ d.code }}"><span class="pastille bloquant">{{ s.bloquants }} bloquant(s)</span></a> {% endif %}{% if s.a_traiter %}<a href="?dossier={{ d.code }}"><span class="pastille a_traiter">{{ s.a_traiter }} à traiter</span></a>{% endif %}{% if not s.bloquants and not s.a_traiter %}<span class="pastille ok">Conforme</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% if societes | length > 1 %}<tr class="total"><td class="fort">Total</td><td></td><td></td><td class="num fort">{{ attendu | eur }}</td><td class="num fort">{{ facture | eur }}</td><td class="num fort">{{ (attendu - facture) | eur }}</td><td></td></tr>{% endif %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Montants annuels hors taxes, loyer et provision sur charges. « Facturé annualisé » : les abonnements Pennylane en cours, ramenés à l'année.</p>
+</div>
+
+<form method="get" action="/controle" class="recherche">
+  <label class="choix">Société
+    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+  <label class="choix">Nature
+    <select name="type" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for t, l in TYPES | dictsort(by='value') %}<option value="{{ t }}"{{ ' selected' if t == type }}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="case"><input type="checkbox" name="tout" value="1"{{ ' checked' if tout }} onchange="this.form.requestSubmit()"> Afficher aussi les informations{% if nb_info and not tout %} ({{ nb_info }}){% endif %}</label>
+  <button type="submit">Afficher</button>
+  {% if dossier or type or tout %}<span class="espace"></span><a class="petit" href="/controle">tout afficher</a>{% endif %}
+</form>
+
+{% if concordance %}
+{% for t, ecarts in concordance %}
+<div class="carte">
+  <h2>{{ TYPES.get(t, t) }} <span class="compteur">{{ ecarts | length }}</span></h2>
+  {{ E.lignes(ecarts, noms) }}
+</div>
+{% endfor %}
+{% elif not suivi %}
+<div class="carte"><p style="margin: 0"><span class="pastille ok">Conforme</span> Aucun écart entre les baux et Pennylane{% if dossier %} pour cette société{% endif %}{% if type %} de cette nature{% endif %}.</p></div>
+{% endif %}
+
+{% if suivi %}
+<h2 style="margin-top: 26px">Suivi des locataires</h2>
+<p class="discret petit" style="margin-top: -6px">Impayés et dépôts de garantie : ils ne mettent pas en cause la concordance avec Pennylane, mais demandent une action auprès du locataire.</p>
+{% for t, ecarts in suivi %}
+<div class="carte">
+  <h2>{{ TYPES.get(t, t) }} <span class="compteur">{{ ecarts | length }}</span></h2>
+  {{ E.lignes(ecarts, noms) }}
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

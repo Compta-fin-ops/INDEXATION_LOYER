@@ -391,3 +391,92 @@ def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdh
            Paragraph("Montants toutes taxes comprises. Règlements tels qu'enregistrés en comptabilité à la date du relevé.", petit)]
     doc.build(el)
     return tampon.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Les mêmes états en Excel, pour une société ou tout le portefeuille
+# ---------------------------------------------------------------------------
+def _jour(v) -> date | None:
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
+
+
+def situation_xlsx(societes: list[tuple[dict, dict[str, list[dict]]]], aujourdhui: date) -> bytes:
+    """`societes` : [(société, groupes de lignes_situation)]. Une feuille par groupe, une colonne « Société »."""
+    from .projection import EUROS, POURCENT, classeur
+
+    tete = [("Société", 26, None), ("Bail", 9, None), ("Locataire", 28, None), ("Local", 28, None)]
+    variations = [*tete, ("Réindexation au", 13, "date"), ("Indice", 10, None), ("Trimestre", 10, None), ("Valeur", 10, None),
+                  ("Trimestre précédent", 11, None), ("Valeur précédente", 10, None), ("Ancien loyer annuel", 14, EUROS),
+                  ("Nouveau loyer annuel", 14, EUROS), ("Variation", 10, POURCENT), ("Écart annuel", 13, EUROS), ("Observation", 26, None)]
+
+    def ligne_variation(d: dict, l: dict) -> list:
+        b = l["bail"]
+        variation = l["apres"] / l["avant"] - 1 if l["apres"] is not None and l["avant"] else None
+        return [d["nom"], b.get("code"), b.get("locataire"), b.get("local"), l["date"], l["indice"], l["trimestre"], l["valeur"],
+                l["precedent"], l["valeur_precedente"], l["avant"], l["apres"], variation,
+                round(l["apres"] - l["avant"], 2) if l["apres"] is not None and l["avant"] is not None else None,
+                "Gel décidé : loyer maintenu" if l["gel"] else "Hausse plafonnée par le bail" if l["plafonne"] else ""]
+
+    revises, connus, attente, autres, depots = [], [], [], [], []
+    for d, g in societes:
+        revises += [ligne_variation(d, l) for l in g["revises"]]
+        connus += [ligne_variation(d, l) for l in g["connus"]]
+        attente += [[d["nom"], l["bail"].get("code"), l["bail"].get("locataire"), l["bail"].get("local"), l["date"], l["indice"],
+                     l["trimestre"], l["avant"], "Date dépassée : loyer en cours facturé à titre provisoire, rappel dû à la publication"
+                     if l["retard"] else "Nouveau loyer calculé dès la publication de l'indice"] for l in g["attente"]]
+        autres += [[d["nom"], x["bail"].get("code"), x["bail"].get("locataire"), x["bail"].get("local"), x["loyer"], _jour(x["prochaine"])]
+                   for x in g["autres"]]
+        vus = set()
+        for x in [*g["revises"], *g["connus"], *g["attente"], *g["autres"]]:
+            b, s = x["bail"], garantie.situation(x["bail"])
+            if s and b.get("id", b.get("code")) not in vus:
+                vus.add(b.get("id", b.get("code")))
+                depots.append([d["nom"], b.get("code"), b.get("locataire"), b.get("local"), s["mois"],
+                               {"non": "fixe", "hausse": "à la hausse", "hausse_baisse": "hausse et baisse"}.get(s["regle"], s["regle"]),
+                               s["detenu"], s["du"], s["ecart"]])
+    note = [f"Situation au {aujourdhui:%d/%m/%Y}. Loyers annuels hors taxes et hors charges. Indices publiés par l'INSEE.",
+            "Document d'information établi d'après les paramètres de chaque bail ; seules les stipulations du bail font foi."]
+    return classeur([
+        {"titre": "Réindexés 12 derniers mois", "colonnes": variations, "lignes": revises, "notes": note},
+        {"titre": "À venir, indice publié", "colonnes": variations, "lignes": connus, "notes": note},
+        {"titre": "En attente d'indice", "colonnes": [*tete, ("Réindexation au", 13, "date"), ("Indice", 10, None), ("Trimestre attendu", 11, None),
+                                                    ("Loyer annuel en cours", 14, EUROS), ("Situation", 50, None)], "lignes": attente, "notes": note},
+        {"titre": "Autres baux", "colonnes": [*tete, ("Loyer annuel en cours", 14, EUROS), ("Prochaine réindexation", 13, "date")],
+         "lignes": autres, "notes": note},
+        {"titre": "Dépôts de garantie", "colonnes": [*tete, ("Mois de loyer", 9, "0.##"), ("Réajustement", 14, None), ("Détenu", 13, EUROS),
+                                                   ("Dû au loyer en vigueur", 14, EUROS), ("À appeler (+) ou à restituer (−)", 16, EUROS)],
+         "lignes": depots, "notes": note}])
+
+
+def etat_annuel_xlsx(societes: list[tuple[dict, list[dict]]], annee: int, aujourdhui: date) -> bytes:
+    """`societes` : [(société, baux au format d'etat_annuel)]. Une ligne par bail."""
+    from .projection import EUROS, POURCENT, classeur
+
+    colonnes = [("Société", 26, None), ("Bail", 9, None), ("Locataire", 28, None), ("Local", 28, None), ("Réindexation au", 13, "date"),
+                ("Indice", 10, None), ("Trimestre de référence", 11, None), ("Valeur", 10, None), ("Trimestre précédent", 11, None),
+                ("Valeur précédente", 10, None), ("Coefficient", 11, "0.00000"), ("Loyer annuel avant", 14, EUROS),
+                ("Loyer annuel après", 14, EUROS), ("Variation", 10, POURCENT), ("Suite donnée", 26, None), ("Motif du gel", 26, None),
+                ("Courrier envoyé le", 13, "date"), ("Loyer annuel au 31 décembre", 14, EUROS)]
+    lignes, debut, fin = [], 0.0, 0.0
+    for d, baux in societes:
+        for x in lignes_etat(baux, annee, aujourdhui):
+            b, l = x["bail"], x["l"]
+            apres = None if l is None else (l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu)
+            lignes.append([d["nom"], b.get("code"), b.get("locataire"), b.get("local"), l.echeance.date_revision if l else None,
+                           b.get("indice"), l.echeance.trimestre_reference if l else None, l.indice_reference if l else None,
+                           l.trimestre_precedent_effectif if l else None, l.indice_precedent if l else None,
+                           l.coefficient if l else None, x["loyer_debut"], apres,
+                           l.variation_pct if l and l.variation_pct is not None and not est_gel(l.decision) else None,
+                           x["nature"], x["commentaire"], _jour(x["courrier_le"]), x["loyer_fin"]])
+            debut += x["loyer_debut"] or 0
+            fin += x["loyer_fin"] or 0
+    total = ["Total", None, f"{len(lignes)} bail/baux", None, None, None, None, None, None, None, None, round(debut, 2), None,
+             (fin / debut - 1) if debut else None, None, None, None, round(fin, 2)]
+    return classeur([{"titre": f"Réindexations {annee}", "colonnes": colonnes, "lignes": lignes, "total": total,
+                      "notes": [f"État établi le {aujourdhui:%d/%m/%Y}. Loyers annuels hors taxes et hors charges.",
+                                "« Avant » : loyer en vigueur avant la révision de l'année, ou loyer de l'année sans révision. "
+                                "La variation du total compare les loyers « avant » aux loyers en vigueur au 31 décembre.",
+                                "Indices publiés par l'INSEE. Document d'information ; seules les stipulations de chaque bail font foi."]}])

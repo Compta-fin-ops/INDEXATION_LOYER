@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block titre %}Abonnements · Console des loyers{% endblock %}
+{% macro bail(b, d) %}<a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit"><a href="/dossiers/{{ d.code }}">{{ d.nom }}</a></div>{% endmacro %}
+{% macro nature(c) %}{{ 'Facture de rappel' if c.nature == 'facture' else 'Abonnement' }}{% endmacro %}
+{% block contenu %}
+<h1>Abonnements</h1>
+<p class="sous-titre">Ce qu'il faut créer dans Pennylane : l'abonnement de la période suivante au loyer réindexé, et la facture de rappel quand une réindexation est passée à l'ancien loyer. Tout naît en brouillon, rien n'est modifié ni supprimé.</p>
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}.</div>{% endfor %}
+
+{% if resultats is not none %}
+<div class="carte">
+  <h2>Résultat du lot {{ lot }}</h2>
+  <div class="defile"><table>
+    <thead><tr><th>Dossier</th><th>Bail</th><th>Nature</th><th>Issue</th><th>Détail</th></tr></thead>
+    <tbody>
+    {% for r in resultats %}
+    <tr><td>{{ r.bail.dossier }}</td><td><a class="fort" href="/baux/{{ r.bail.id }}">{{ r.bail.code }}</a> {{ r.bail.locataire }}</td>
+      <td>{{ 'Facture de rappel' if r.nature == 'facture' else 'Abonnement' }}</td>
+      <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(r.etat, 'neutre') }}">{{ r.etat | capitalize }}</span></td>
+      <td class="petit">{% if r.envoi %}<a href="/envois/{{ r.envoi }}">envoi n° {{ r.envoi }}</a>{% endif %}{% if r.erreur %} {{ r.erreur }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="petit" style="margin: 12px 0 0"><a href="/envois?lot={{ lot }}">Journal de ce lot</a>. À faire dans Pennylane : relire chaque brouillon créé, puis le valider.</p>
+</div>
+{% endif %}
+
+<div class="tuiles chaine">
+  <a class="tuile {{ 'attention' if prets else 'bon' }}" href="#prets"><div class="libelle">Prêts à créer</div><div class="valeur">{{ prets | length }}</div><div class="note">tous les contrôles passent</div></a>
+  <a class="tuile {{ 'alerte' if bloques or a_corriger else 'bon' }}" href="#bloques"><div class="libelle">Bloqués</div><div class="valeur">{{ bloques | length + a_corriger | length }}</div><div class="note">une correction est nécessaire, le motif dit laquelle</div></a>
+  <a class="tuile" href="#plus-tard"><div class="libelle">Pas encore créables</div><div class="valeur">{{ plus_tard | length }}</div><div class="note">en attente d'un indice ou du terme de l'abonnement</div></a>
+  <a class="tuile bon" href="#a-jour"><div class="libelle">À jour</div><div class="valeur">{{ a_jour | length }}</div><div class="note">période suivante créée, ou rien à renouveler</div></a>
+</div>
+
+<form method="get" action="/abonnements" class="recherche">
+  <label class="choix">Société
+    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+  <button type="submit">Afficher</button>
+</form>
+
+<form method="post" action="/creations">
+<div class="carte" id="prets">
+  <h2>Prêts à créer <span class="compteur">{{ prets | length }}</span></h2>
+  {% if prets %}
+  <div class="defile"><table>
+    <thead><tr><th></th><th>Bail</th><th>Nature</th><th>Période</th><th class="num">Montant HT</th><th>Finalisation</th><th></th></tr></thead>
+    <tbody>
+    {% for c in prets %}
+    <tr>
+      <td><label class="case"><input type="checkbox" name="choix" value="{{ c.cle }}" aria-label="Créer"{{ ' checked' if not c.avertissements }}></label></td>
+      <td>{{ bail(c.bail, c.dossier) }}</td>
+      <td>{{ nature(c) }}{% if c.simule %} <span class="pastille neutre">simulé</span>{% endif %}</td>
+      <td class="petit">{{ c.periode }}{% for k in c.avertissements %}<div class="discret">! {{ k.libelle }}{% if k.detail %} : {{ k.detail }}{% endif %}</div>{% endfor %}</td>
+      <td class="num fort">{{ c.montant | eur2 }}</td>
+      <td class="petit">{% if c.mode != 'awaiting_validation' %}<span class="pastille bloquant">{{ 'Finalisée et envoyée' if c.mode == 'email' else 'Finalisée' }}, sans relecture</span>{% else %}<span class="discret">brouillon à valider</span>{% endif %}</td>
+      <td class="petit"><a class="fort" href="/baux/{{ c.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">Voir et créer</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Une création prête est cochée d'office, sauf si elle porte un avertissement : celle-là se coche à la main, après lecture. « Voir et créer » ouvre une création à l'unité, avec le corps exact envoyé et le choix des conditions et du moyen de paiement.</p>
+  {% for m in sans_relecture %}<div class="mode-finalisation {{ m }}" style="margin-top: 12px"><div class="titre">Dans ce lot : des abonnements en mode « {{ MODES_FINALISATION[m] | lower }} »</div><div>{{ EFFET_MODE[m] }} Ces lignes portent la pastille rouge « sans relecture ».</div></div>{% endfor %}
+  <div class="confirmation" style="margin-top: 14px">
+    <label><span>Pour confirmer, saisir le nombre de créations cochées<span id="compte" class="fort"></span></span>
+      <input type="text" name="confirmation" autocomplete="off" inputmode="numeric" required></label>
+    <button type="submit" class="principal">Créer les brouillons cochés</button>
+  </div>
+  <p class="discret petit" style="margin: 10px 0 0">Chaque création repasse seule tous ses contrôles au moment de l'envoi, sur un état de Pennylane relu à l'instant, et a sa ligne au journal. Le lot s'arrête à la première création que Pennylane ne confirme pas. Une création dont la situation a changé depuis l'affichage est écartée, les autres continuent.</p>
+  <script>
+  (function () {
+    var cases = document.querySelectorAll('input[name="choix"]'), compte = document.getElementById('compte');
+    function maj() { var n = 0; cases.forEach(function (c) { if (c.checked) n++; }); compte.textContent = ' : ' + n; }
+    cases.forEach(function (c) { c.addEventListener('change', maj); }); maj();
+  })();
+  </script>
+  {% else %}<p class="discret" style="margin: 0">Rien à créer : aucun abonnement à renouveler, aucun rappel à facturer.</p>{% endif %}
+</div>
+</form>
+
+<div class="carte" id="bloques">
+  <h2>Bloqués <span class="compteur">{{ bloques | length + a_corriger | length }}</span></h2>
+  {% if bloques or a_corriger %}
+  <div class="defile"><table>
+    <thead><tr><th>Bail</th><th>Nature</th><th>Pourquoi</th><th></th></tr></thead>
+    <tbody>
+    {% for c in bloques %}
+    <tr><td>{{ bail(c.bail, c.dossier) }}</td><td>{{ nature(c) }}<div class="discret petit">{{ c.periode }} · {{ c.montant | eur2 }}</div></td>
+      <td class="petit">{% for k in c.bloquants %}<div class="motif">{{ k.detail or k.libelle }}</div>{% endfor %}</td>
+      <td class="petit"><a class="fort" href="/baux/{{ c.bail.id }}/{{ 'rappel' if c.nature == 'facture' else 'abonnement' }}">Voir le détail</a></td></tr>
+    {% endfor %}
+    {% for s in a_corriger %}
+    <tr><td>{{ bail(s.bail, s.dossier) }}</td><td>Abonnement<div class="discret petit">{{ 'client à rattacher' if s.etat == 'client' else 'abonnement en cours à borner' }}</div></td>
+      <td class="petit"><div class="motif">{{ s.texte }}</div></td>
+      <td class="petit">{% if s.lien %}<a class="fort" href="{{ s.lien }}">{{ s.bouton }}</a>{% else %}<a href="/baux/{{ s.bail.id }}">Fiche du bail</a>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Une fois la correction faite (dans Pennylane, sur le bail ou dans les réglages de la société), « Actualiser » relit Pennylane et la ligne passe dans « Prêts à créer ».</p>
+  {% else %}<p class="discret" style="margin: 0">Aucun blocage.</p>{% endif %}
+</div>
+
+<div class="carte" id="plus-tard">
+  <h2>Pas encore créables <span class="compteur">{{ plus_tard | length }}</span></h2>
+  {% if plus_tard %}
+  <div class="defile"><table>
+    <thead><tr><th>Période suivante</th><th>Bail</th><th>En attente de</th><th>Condition</th><th></th></tr></thead>
+    <tbody>
+    {% for s in plus_tard %}
+    <tr><td class="fort">{{ s.date | date_fr }}</td><td>{{ bail(s.bail, s.dossier) }}</td>
+      <td class="petit">{% if s.etat == 'attente' %}<span class="pastille neutre">Indice</span><div class="discret">{{ s.r.indice | replace('-', ' ') }}</div>{% else %}<span class="pastille neutre">Terme</span><div class="discret">{{ s.sit.courant.fin | date_fr }}</div>{% endif %}</td>
+      <td class="pourquoi">{{ s.texte }}</td>
+      <td class="petit">{% if s.lien %}<a class="fort" href="{{ s.lien }}">{{ s.bouton }}</a>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="discret" style="margin: 0">Aucun.</p>{% endif %}
+</div>
+
+<div class="carte" id="a-jour">
+  <details class="replie"><summary>À jour <span class="compteur">{{ a_jour | length }}</span></summary>
+  {% if a_jour %}
+  <div class="defile" style="margin-top: 10px"><table>
+    <thead><tr><th>Bail</th><th>Situation</th></tr></thead>
+    <tbody>{% for s in a_jour %}<tr><td>{{ bail(s.bail, s.dossier) }}</td><td class="petit">{% if s.etat == 'cree' %}<span class="pastille ok">Créé</span> {% endif %}{{ s.texte }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  </details>
+</div>
+
+<div class="carte">
+  <h2>Dernières créations</h2>
+  {% if derniers %}
+  <div class="defile"><table>
+    <thead><tr><th>Le</th><th>Bail</th><th>Nature</th><th>Issue</th><th></th></tr></thead>
+    <tbody>
+    {% for e in derniers %}
+    <tr><td>{{ e.horodatage[:10] | date_fr }} <span class="discret petit">{{ e.horodatage[11:16] }}</span></td>
+      <td>{% if e.bail_id %}<a href="/baux/{{ e.bail_id }}">{{ e.bail_code }}</a>{% else %}{{ e.bail_code }}{% endif %} <span class="discret petit">{{ e.dossier }}</span></td>
+      <td>{{ 'Facture de rappel' if e.nature == 'facture' else 'Abonnement' }}{% if e.mode == 'simulation' %} <span class="pastille neutre">simulé</span>{% endif %}</td>
+      <td><span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(e.etat, 'neutre') }}">{{ e.etat | capitalize }}</span></td>
+      <td class="petit"><a href="/envois/{{ e.id }}">envoi n° {{ e.id }}</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="petit" style="margin: 10px 0 0"><a href="/envois">Tout le journal →</a></p>
+  {% else %}<p class="discret" style="margin: 0">Aucune création pour l'instant.</p>{% endif %}
+</div>
+{% endblock %}

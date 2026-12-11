@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titre %}À faire · Console des loyers{% endblock %}
+{% block contenu %}
+<h1>À faire</h1>
+<p class="sous-titre">Toutes les sociétés, au {{ aujourdhui | date_fr }}. Chaque compteur ouvre la page où la tâche se traite.</p>
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}. Les compteurs ci-dessous peuvent être faux pour cette société.</div>{% endfor %}
+
+<div class="tuiles accueil">
+  <a class="tuile {{ 'attention' if nb_courriers else 'bon' }}" href="/courriers">
+    <div class="libelle">Courriers à envoyer</div><div class="valeur">{{ nb_courriers }}</div>
+    <div class="note">indice publié ou gel décidé, locataire pas encore prévenu</div><div class="aller">Courriers →</div></a>
+  <a class="tuile {{ 'alerte' if nb_bloques or nb_borner else 'attention' if nb_prets else 'bon' }}" href="/abonnements">
+    <div class="libelle">Abonnements à créer</div><div class="valeur">{{ nb_prets }}</div>
+    <div class="note">prêt(s) à créer dans Pennylane{% if nb_bloques %} · {{ nb_bloques }} bloqué(s){% endif %}{% if nb_borner %} · {{ nb_borner }} à borner{% endif %}</div><div class="aller">Abonnements →</div></a>
+  <a class="tuile {{ 'alerte' if nb_bloquants else 'attention' if nb_a_traiter else 'bon' }}" href="/controle">
+    <div class="libelle">Écarts avec Pennylane</div><div class="valeur">{{ nb_bloquants + nb_a_traiter }}</div>
+    <div class="note">{% if nb_bloquants + nb_a_traiter %}{{ nb_bloquants }} bloquant(s), {{ nb_a_traiter }} à traiter · {{ nb_societes_ko }} société(s) sur {{ nb_societes }}{% else %}tout est conforme{% endif %}</div><div class="aller">Contrôle Pennylane →</div></a>
+  <a class="tuile {{ 'alerte' if retards else '' }}" href="/reindexations?etape=indice">
+    <div class="libelle">Indices attendus</div><div class="valeur">{{ nb_indices }}</div>
+    <div class="note">rien à faire avant la publication{% if retards %} · {{ retards }} date(s) déjà dépassée(s){% endif %}</div><div class="aller">Réindexations →</div></a>
+</div>
+
+{% if nb_impayes or nb_depots %}
+<p class="petit" style="margin: -6px 0 18px">Suivi des locataires :
+  {% if nb_impayes %}<a href="/controle?type=IMPAYE">{{ nb_impayes }} facture(s) impayée(s)</a>{% endif %}{% if nb_impayes and nb_depots %} · {% endif %}
+  {% if nb_depots %}<a href="/controle?type=DEPOT">{{ nb_depots }} dépôt(s) de garantie à régulariser</a>{% endif %}</p>
+{% endif %}
+
+<div class="carte">
+  <h2>Prochaines réindexations</h2>
+  {% if prochaines %}
+  <div class="defile"><table>
+    <thead><tr><th>Date</th><th>Bail</th><th>Indice</th><th class="num">Loyer annuel HT</th><th>Courrier</th><th>Abonnement suivant</th></tr></thead>
+    <tbody>
+    {% for l in prochaines %}{% set r = l.r %}
+    <tr>
+      <td><span class="fort">{{ l.date | date_fr }}</span><div class="petit discret">dans {{ l.jours }} j</div></td>
+      <td><a class="fort" href="/baux/{{ l.bail.id }}">{{ l.bail.code }}</a> {{ l.bail.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
+      <td class="petit">{% if l.indice == 'publie' %}<span class="pastille ok">Publié</span>{% elif l.indice == 'gel' %}<span class="pastille info">Gel décidé</span>{% elif l.indice == 'attendu' %}<span class="pastille neutre">Attendu</span>{% else %}<span class="discret">—</span>{% endif %}
+        {% if r %}<div class="discret">{{ r.indice | replace('-', ' ') }}</div>{% endif %}</td>
+      <td class="num petit">{% if r and r.apres is not none and l.indice == 'publie' %}{% if r.avant is not none %}<span class="discret">{{ r.avant | eur2 }} →</span> {% endif %}<span class="fort">{{ r.apres | eur2 }}</span>{% elif r and r.avant is not none %}{{ r.avant | eur2 }}{% else %}{{ l.bail.loyer_attendu_annuel | eur2 }}{% endif %}</td>
+      <td class="petit">{% if l.courrier == 'envoye' %}<span class="pastille ok">Envoyé</span>{% elif l.courrier == 'a_envoyer' %}<a href="/courriers"><span class="pastille a_traiter">À envoyer</span></a>{% elif l.courrier == 'attente' %}<span class="discret">après l'indice</span>{% elif l.courrier == 'non_date' %}<span class="discret">envoi non daté</span>{% elif l.r and l.r.numero is none %}<span class="discret">hors console</span>{% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="petit">{% if l.abonnement == 'cree' %}<span class="pastille ok">Créé</span>{% elif l.abonnement == 'pret' %}<a href="/abonnements"><span class="pastille a_traiter">À créer</span></a>{% elif l.abonnement == 'bloque' %}<a href="/abonnements"><span class="pastille bloquant">Bloqué</span></a>{% elif l.abonnement == 'borner' %}<a href="/abonnements"><span class="pastille a_traiter">À borner</span></a>{% elif l.abonnement == 'attente' %}<span class="discret">après l'indice</span>{% elif l.abonnement == 'plus_tard' %}<span class="discret">pas encore proposé</span>{% else %}<span class="discret">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="petit" style="margin: 10px 0 0"><a href="/reindexations">Toutes les réindexations{% if nb_prochaines > prochaines | length %} ({{ nb_prochaines }} sous 90 jours){% endif %} →</a></p>
+  {% else %}<p class="discret" style="margin: 0">Aucune réindexation dans les 90 prochains jours.</p>{% endif %}
+</div>
+{% endblock %}

@@ -354,8 +354,7 @@ def test_bail_a_loyer_fixe_sans_indexation(console):
     cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
                   VALUES (701, 'HALLES', 4343, 'Loyer', 'in_progress', 'awaiting_validation', '2025-12-01', '2026-12-01', 'monthly', 1, 1100)""")
     cx.commit()
-    etape = c.get("/?etape=creer").text
-    assert "Garage Fixe" in etape and "Renouvellement" in etape
+    assert "Garage Fixe" in c.get("/abonnements").text and "Renouvellement" in c.get("/reindexations").text
     # import : la valeur est acceptée
     from console import import_tableur
     analyse = import_tableur.analyser(cx, [{"n": 2, "dossier": "HALLES", "locataire": "L", "local": "X", "date_effet": "2024-01-01",
@@ -431,9 +430,9 @@ def test_abonnement_suivant_propose_des_que_le_loyer_revise_est_connu():
         assert p and (p["debut"], p["occurrences"], p["derniere_occurrence"]) == ("2027-01-01", 12, "2027-12-01"), fin
         assert p["corps"]["customer_invoice_data"]["invoice_lines"][0]["raw_currency_unit_price"] == "3170.22"
         assert p["corps"]["label"] == "Loyer B01 – X – 01/2027 à 12/2027 – ILC révisé au 01/01/2027"
-    # loyer révisé connu : proposé jusqu'à quatre mois avant ; inconnu : seulement à l'approche du terme
+    # loyer révisé connu : proposé dès la publication de l'indice, quelle que soit l'échéance ; inconnu : à l'approche du terme
     assert proposition(bail(), "2026-12-31", date(2026, 9, 15)) is not None
-    assert proposition(bail(), "2026-12-31", date(2026, 7, 1)) is None
+    assert proposition(bail(), "2026-12-31", date(2026, 7, 1)) is not None
     assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 9, 15)) is None
     assert proposition(bail(loyer_prochain_annuel=None), "2026-12-31", date(2026, 12, 9)) is not None    # à 23 jours, le terme approche
 
