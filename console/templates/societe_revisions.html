@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% import "_societe.html" as S with context %}{% import "_revisions.html" as R with context %}
+{% block titre %}Révisions · {{ d.nom }} · Console des loyers{% endblock %}
+{% block contenu %}
+{{ S.entete(d, onglet, collectes) }}
+{% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
+{% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
+{% if d.archive %}<div class="carte"><p class="discret" style="margin: 0">Société archivée : ses révisions ne sont plus suivies. Le journal en garde l'historique.</p></div>
+{% else %}
+{{ R.filtres(compte, action, lien, ACTIONS) }}
+<form method="get" action="/dossiers/{{ d.code }}/revisions" class="recherche">
+  {% if action %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+  <label class="choix">À venir sous
+    <select name="horizon" onchange="this.form.requestSubmit()">{% for h in (90, 180, 365, 730) %}<option value="{{ h }}"{{ ' selected' if h == horizon }}>{{ h }} jours</option>{% endfor %}</select></label>
+  <button type="submit">Afficher</button>
+  <span class="espace"></span>
+  <span class="discret petit">{{ lignes | length }} ligne(s) sur {{ nb_total }}{% if action %} · <a href="{{ lien(action='') }}">tout afficher</a>{% endif %}</span>
+</form>
+<div class="carte">
+  <div class="titre-actions"><h2>{{ ACTIONS[action] if action else 'Réindexations' }}</h2>
+    {% if nb_courriers %}<a class="bouton" href="/courriers?dossier={{ d.code }}&amp;horizon={{ horizon }}">Courriers en lot ({{ nb_courriers }})</a>{% endif %}</div>
+  {% set a_venir = lignes | rejectattr('passee') | list %}{% set passees = lignes | selectattr('passee') | list %}
+  {% if a_venir %}{{ R.tableau(a_venir, retour, avec_societe=False) }}
+  {% elif lignes %}<p class="discret" style="margin: 0">Aucune réindexation à venir.</p>
+  {% else %}<p class="discret" style="margin: 0">{{ 'Rien à cette étape.' if action else 'Aucune réindexation sous ' ~ horizon ~ ' jours.' }}</p>{% endif %}
+  <p class="discret petit" style="margin: 12px 0 0">Dans l'ordre : l'indice est publié, le bailleur valide (appliquer, ou geler avec ou sans rattrapage), puis le courrier part et l'abonnement au nouveau loyer se crée. Les révisions passées sont dans l'onglet <a href="/dossiers/{{ d.code }}/journal">Journal</a> ; la décision d'une révision se modifie sur la fiche du bail.</p>
+</div>
+{% if passees %}
+<div class="carte">
+  <h2>Révisions passées restant à répercuter dans Pennylane <span class="compteur">{{ passees | length }}</span></h2>
+  <p class="discret petit" style="margin: -6px 0 10px">La date d'effet est passée et l'abonnement est resté à l'ancien loyer : un abonnement au nouveau loyer et un rappel sont à créer.</p>
+  {{ R.tableau(passees, retour, avec_societe=False) }}
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

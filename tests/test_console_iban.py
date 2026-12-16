@@ -46,12 +46,12 @@ def test_sans_iban_dans_les_textes_la_console_le_dit(base):
     _, c, cx, _ = base(True, PARAMETRES)
     page = c.get("/baux/1/abonnement").text
     assert "Aucun IBAN dans les textes de l&#39;abonnement" in page and "modèle de facture n° 77, reconduit" in page
-    assert "Paiement sur les factures" in c.get("/dossiers/HALLES").text
+    assert "Paiement sur les factures" in c.get("/dossiers/HALLES/abonnements").text
 
 
 def test_carte_de_la_societe(base):
     _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
-    page = c.get("/dossiers/HALLES").text
+    page = c.get("/dossiers/HALLES/abonnements").text
     assert "Paiement sur les factures" in page and IBAN + " · 1 abonnement(s)" in page
 
 
@@ -149,6 +149,6 @@ def test_reponse_de_pennylane_moyen_de_paiement():
 
 def test_synthese_des_paiements_de_la_societe(base):
     _, c, cx, _ = base(True, PARAMETRES)
-    page = c.get("/dossiers/HALLES").text
+    page = c.get("/dossiers/HALLES/abonnements").text
     assert "prélèvement GoCardless · 1 abonnement(s)" in page and "30 jours · 1 abonnement(s)" in page
 

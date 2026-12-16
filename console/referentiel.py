@@ -410,19 +410,26 @@ def enregistrer_bail(cx: sqlite3.Connection, dossier: str, valeurs: dict, bail_i
 
 
 def enregistrer_decision(cx: sqlite3.Connection, bail: dict, numero: int, decision: str, commentaire: str = "",
-                         courrier_le: str | None = None) -> None:
+                         courrier_le: str | None = None, valide_le: str | None = None) -> None:
+    """Décision du bailleur sur une révision. `valide_le` : date de sa validation, saisie par l'utilisateur courant ;
+    None laisse la validation déjà enregistrée telle quelle (dater un courrier ne valide rien)."""
     if decision not in DECISIONS:
         raise ValueError(f"Décision inconnue : {decision}")
     avant = cx.execute("SELECT * FROM decisions WHERE bail_id=? AND numero=?", (bail["id"], numero)).fetchone()
-    cx.execute("""INSERT INTO decisions (bail_id, numero, decision, commentaire, courrier_le, auteur, horodatage)
-                  VALUES (?,?,?,?,?,?,?) ON CONFLICT(bail_id, numero) DO UPDATE SET decision=excluded.decision,
+    valide_par = utilisateur() if valide_le else (avant["valide_par"] if avant else "")
+    valide_le = valide_le or (avant["valide_le"] if avant else None)
+    cx.execute("""INSERT INTO decisions (bail_id, numero, decision, commentaire, courrier_le, auteur, horodatage, valide_le, valide_par)
+                  VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(bail_id, numero) DO UPDATE SET decision=excluded.decision,
                   commentaire=excluded.commentaire, courrier_le=excluded.courrier_le, auteur=excluded.auteur,
-                  horodatage=excluded.horodatage""",
-               (bail["id"], numero, decision, commentaire, courrier_le, utilisateur(), datetime.now().isoformat(timespec="seconds")))
+                  horodatage=excluded.horodatage, valide_le=excluded.valide_le, valide_par=excluded.valide_par""",
+               (bail["id"], numero, decision, commentaire, courrier_le, utilisateur(), datetime.now().isoformat(timespec="seconds"),
+                valide_le, valide_par))
     ancienne = avant["decision"] if avant else DECISIONS[0]
-    morceaux = [f"révision n° {numero}"]
+    morceaux = [f"révision n° {numero}" if numero > 0 else f"révision du {date.fromordinal(-numero):%d/%m/%Y}"]
     if ancienne != decision:
         morceaux.append(f"{ancienne} → {decision}")
+    if valide_le and (not avant or avant["valide_le"] != valide_le or avant["valide_par"] != valide_par):
+        morceaux.append(f"{decision.lower()}, validée par le bailleur le {_aff(valide_le)}")
     if commentaire and (not avant or avant["commentaire"] != commentaire):
         morceaux.append(f"commentaire : {commentaire}")
     if courrier_le and (not avant or avant["courrier_le"] != courrier_le):

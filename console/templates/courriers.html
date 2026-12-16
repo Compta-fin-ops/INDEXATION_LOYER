@@ -7,8 +7,9 @@
   {% if r and r.depot and l.indice == 'publie' %}<div class="{{ 'negatif' if r.depot.ecart > 0 else 'discret' }}">dépôt porté à {{ r.depot.apres | eur2 }}</div>{% endif %}
 {% endmacro %}
 {% block contenu %}
-<h1>Courriers aux locataires</h1>
-<p class="sous-titre">Le courrier de réindexation s'édite dès que l'indice est publié ou le gel décidé. La console édite les PDF ; vous les envoyez, puis vous datez l'envoi ici.</p>
+<div class="fil"><a href="/">À faire</a> / Courriers en lot</div>
+<h1>Courriers en lot</h1>
+<p class="sous-titre">Les courriers de réindexation des révisions validées par le bailleur. La console édite les PDF ; vous les envoyez, puis vous datez l'envoi ici.</p>
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 
 <form method="get" action="/courriers" class="recherche">
@@ -60,7 +61,7 @@
 </form>
 
 <div class="carte">
-  <h2>En attente de l'indice <span class="compteur">{{ attente | length }}</span></h2>
+  <h2>En attente de l'indice ou de la validation <span class="compteur">{{ attente | length }}</span></h2>
   {% if attente %}
   <div class="defile"><table>
     <thead><tr><th>Réindexation</th><th>Bail</th><th>Indice attendu</th><th class="num">Loyer annuel en cours</th><th>Pourquoi pas encore</th></tr></thead>
@@ -69,14 +70,14 @@
     <tr>
       <td><span class="fort">{{ l.date | date_fr }}</span><div class="petit {{ 'negatif' if l.jours < 0 else 'discret' }}">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div></td>
       <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit">{{ l.dossier.nom }}</div></td>
-      <td class="petit">{% if l.indice == 'retard' %}<span class="pastille bloquant">En retard</span>{% else %}<span class="pastille neutre">Attendu</span>{% endif %}<div class="discret">{{ l.r.indice | replace('-', ' ') }}</div></td>
+      <td class="petit">{% if l.indice == 'retard' %}<span class="pastille bloquant">En retard</span>{% elif l.indice in ('publie', 'gel') %}<span class="pastille ok">Publié</span>{% else %}<span class="pastille neutre">Attendu</span>{% endif %}<div class="discret">{{ l.r.indice | replace('-', ' ') }}</div></td>
       <td class="num petit">{{ l.r.avant | eur2 if l.r.avant is not none else b.loyer_attendu_annuel | eur2 }}</td>
-      <td class="pourquoi">Le courrier s'édite dès la publication de l'indice {{ l.r.indice | replace('-', ' ') }}.{% if l.jours < 0 %} La date est passée : l'ancien loyer reste facturé, un rappel sera dû.{% endif %}</td>
+      <td class="pourquoi">{% if l.courrier == 'apres_validation' %}En attente de la validation du bailleur. <a href="/dossiers/{{ l.dossier.code }}/revisions?action=valider">Valider</a>{% else %}Le courrier s'édite dès la publication de l'indice {{ l.r.indice | replace('-', ' ') }}.{% if l.jours < 0 %} La date est passée : l'ancien loyer reste facturé, un rappel sera dû.{% endif %}{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  {% else %}<p class="discret" style="margin: 0">Aucun indice attendu sous {{ horizon }} jours.</p>{% endif %}
+  {% else %}<p class="discret" style="margin: 0">Rien en attente sous {{ horizon }} jours.</p>{% endif %}
 </div>
 
 <div class="carte">

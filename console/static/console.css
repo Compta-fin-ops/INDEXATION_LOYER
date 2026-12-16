@@ -184,7 +184,7 @@ button.danger:hover { background: var(--rouge-doux); }
 
 /* v0.32 : menu par tâche, cycle de vie du bail, pages d'action */
 .entete-int.menu { min-height: 0; padding-bottom: 8px; }
-nav.principal a { font-weight: 600; font-size: 14.5px; padding: 7px 14px; }
+nav.principal a { font-weight: 600; font-size: 14.5px; padding: 7px 12px; white-space: nowrap; }
 nav.secondaire a { padding: 4px 8px; font-size: 12.5px; }
 .entete-droite { flex-wrap: wrap; }
 .cycle { display: grid; grid-template-columns: 170px 150px 1fr auto; gap: 0; border: 1px solid var(--trait); border-radius: 8px; overflow: hidden; }
@@ -205,3 +205,31 @@ details.replie > summary { cursor: pointer; font-weight: 600; }
 .motif { color: var(--rouge); margin-top: 2px; }
 tr.total td { border-top: 2px solid var(--trait); background: var(--fond); }
 tr.groupe td { background: var(--marque-doux); color: var(--marque); padding-top: 7px; padding-bottom: 7px; }
+
+/* v0.33 : parcours Je vois, J'agis, Je contrôle */
+.entete-int nav.principal { flex-wrap: nowrap; }
+.entete-int { gap: 14px; }
+.sous-onglets { display: flex; gap: 6px; flex-wrap: wrap; margin: -8px 0 18px; }
+.sous-onglets a { padding: 4px 11px; border-radius: 99px; font-size: 13px; color: var(--discret); border: 1px solid var(--trait); background: var(--carte); }
+.sous-onglets a.actif { background: var(--marque-doux); color: var(--marque); border-color: transparent; font-weight: 600; }
+details.agir { display: inline-block; }
+details.agir > summary { list-style: none; cursor: pointer; display: inline-block; font-weight: 600; padding: 7px 13px; border-radius: 7px;
+  border: 1px solid var(--marque); background: var(--marque); color: var(--carte); white-space: nowrap; }
+details.agir > summary::-webkit-details-marker { display: none; }
+details.agir[open] > summary { background: var(--carte); color: var(--marque); }
+details.agir .volet { margin: 8px 0 0 auto; width: 320px; padding: 14px; background: var(--carte); white-space: normal; text-align: left;
+  border: 1px solid var(--trait); border-radius: var(--rayon); box-shadow: 0 6px 24px rgba(20, 30, 50, .16); display: grid;
+  grid-template-columns: minmax(0, 1fr); gap: 9px; }
+details.agir[open] { display: block; text-align: right; }
+details.agir .volet label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; font-size: 12px; color: var(--discret); font-weight: 600; }
+details.agir .volet input, details.agir .volet select { width: 100%; }
+a.bouton.principal, .bouton.principal { background: var(--marque); color: var(--carte); border-color: var(--marque); white-space: nowrap; }
+a.bouton.principal:hover { text-decoration: none; opacity: .9; }
+td.action { text-align: right; white-space: nowrap; }
+td.action .pourquoi { white-space: normal; display: block; max-width: 260px; margin-left: auto; }
+.cartes-societes { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.carte-societe { background: var(--carte); border: 1px solid var(--trait); border-radius: var(--rayon); padding: 16px 18px; box-shadow: var(--ombre); display: grid; gap: 9px; }
+.carte-societe h2 { margin: 0; font-size: 16px; }
+.carte-societe .liens { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--trait); padding-top: 10px; }
+.carte-societe .liens a { padding: 4px 10px; border-radius: 99px; background: var(--marque-doux); font-size: 12.5px; font-weight: 600; }
+.carte-societe .etat { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

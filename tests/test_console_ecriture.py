@@ -130,6 +130,12 @@ def test_parcours_simule_de_bout_en_bout(console_simulee):
     inconnu = next(e for e in c.get("/api/ecarts").json() if e["type"] == "RENOUVELLEMENT" and "non encore connu" in e["detail"])
     assert "Création impossible" in c.get(f"/baux/{inconnu['bail_id']}/abonnement").text
     url = f"/baux/{cible['bail_id']}/abonnement"
+    bloquee = c.get(url).text                               # après validation seulement
+    assert "Révision validée par le bailleur" in bloquee and "Création impossible" in bloquee and 'name="empreinte"' not in bloquee
+    revision = cx.execute("SELECT date_prochaine_revision AS d FROM baux WHERE id=?", (cible["bail_id"],)).fetchone()["d"]
+    r = c.post(f"/baux/{cible['bail_id']}/validation", follow_redirects=False, data={
+        "date_revision": revision, "decision": "Appliquer", "valide_le": AUJ.isoformat(), "commentaire": "vu avec le gérant par téléphone"})
+    assert r.status_code == 303 and "message=" in r.headers["location"]
     page = c.get(url)
     assert page.status_code == 200 and "Contrôles préalables" in page.text and "Simuler la création" in page.text
     nb_abos = cx.execute("SELECT COUNT(*) AS n FROM abonnements").fetchone()["n"]

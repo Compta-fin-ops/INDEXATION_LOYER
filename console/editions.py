@@ -65,6 +65,9 @@ def lignes_etat(baux: list[dict], annee: int, aujourdhui: date | None = None) ->
         sortie.append({"bail": b, "l": l, "nature": nature,
                        "commentaire": (dec.get("commentaire") or "") if l and est_gel(l.decision) else "",
                        "courrier_le": dec.get("courrier_le"), "loyer_fin": loyer_fin,
+                       # validation du bailleur : la date va au client ; l'auteur et le commentaire restent au cabinet (Excel)
+                       "valide_le": dec.get("valide_le"), "valide_par": dec.get("valide_par") or "",
+                       "validation_commentaire": (dec.get("commentaire") or "") if dec.get("valide_le") else "",
                        "loyer_debut": (l.loyer_precedent if l else loyer_fin)})
     return sortie
 
@@ -98,6 +101,7 @@ def etat_annuel(societe: dict, baux: list[dict], annee: int, aujourdhui: date, f
     for x in lignes:
         b, l = x["bail"], x["l"]
         suite = x["nature"] + (f"<br/><font color='#666a6d'>{_xml(x['commentaire'])}</font>" if x["commentaire"] else "") + (
+            f"<br/><font color='#666a6d'>validée par le bailleur le {date.fromisoformat(x['valide_le']):%d/%m/%Y}</font>" if x["valide_le"] else "") + (
             f"<br/><font color='#666a6d'>courrier du {date.fromisoformat(x['courrier_le']):%d/%m/%Y}</font>" if x["courrier_le"] else "")
         apres = None if l is None else (l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu)
         corps.append([
@@ -459,6 +463,7 @@ def etat_annuel_xlsx(societes: list[tuple[dict, list[dict]]], annee: int, aujour
                 ("Indice", 10, None), ("Trimestre de référence", 11, None), ("Valeur", 10, None), ("Trimestre précédent", 11, None),
                 ("Valeur précédente", 10, None), ("Coefficient", 11, "0.00000"), ("Loyer annuel avant", 14, EUROS),
                 ("Loyer annuel après", 14, EUROS), ("Variation", 10, POURCENT), ("Suite donnée", 26, None), ("Motif du gel", 26, None),
+                ("Validée le", 13, "date"), ("Validation saisie par", 18, None), ("Commentaire de validation", 34, None),
                 ("Courrier envoyé le", 13, "date"), ("Loyer annuel au 31 décembre", 14, EUROS)]
     lignes, debut, fin = [], 0.0, 0.0
     for d, baux in societes:
@@ -470,13 +475,16 @@ def etat_annuel_xlsx(societes: list[tuple[dict, list[dict]]], annee: int, aujour
                            l.trimestre_precedent_effectif if l else None, l.indice_precedent if l else None,
                            l.coefficient if l else None, x["loyer_debut"], apres,
                            l.variation_pct if l and l.variation_pct is not None and not est_gel(l.decision) else None,
-                           x["nature"], x["commentaire"], _jour(x["courrier_le"]), x["loyer_fin"]])
+                           x["nature"], x["commentaire"], _jour(x["valide_le"]), x["valide_par"], x["validation_commentaire"],
+                           _jour(x["courrier_le"]), x["loyer_fin"]])
             debut += x["loyer_debut"] or 0
             fin += x["loyer_fin"] or 0
     total = ["Total", None, f"{len(lignes)} bail/baux", None, None, None, None, None, None, None, None, round(debut, 2), None,
-             (fin / debut - 1) if debut else None, None, None, None, round(fin, 2)]
+             (fin / debut - 1) if debut else None, None, None, None, None, None, None, round(fin, 2)]
     return classeur([{"titre": f"Réindexations {annee}", "colonnes": colonnes, "lignes": lignes, "total": total,
                       "notes": [f"État établi le {aujourdhui:%d/%m/%Y}. Loyers annuels hors taxes et hors charges.",
                                 "« Avant » : loyer en vigueur avant la révision de l'année, ou loyer de l'année sans révision. "
                                 "La variation du total compare les loyers « avant » aux loyers en vigueur au 31 décembre.",
+                                "« Validée le » : date à laquelle le bailleur a validé la décision (appliquer ou geler), telle que saisie "
+                                "dans la console par l'utilisateur indiqué.",
                                 "Indices publiés par l'INSEE. Document d'information ; seules les stipulations de chaque bail font foi."]}])

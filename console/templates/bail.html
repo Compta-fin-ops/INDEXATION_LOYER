@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "_ecart.html" as E with context %}
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
-<div class="fil"><a href="/baux">Baux</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
+<div class="fil"><a href="/societes">Sociétés</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
 <div class="titre-actions"><h1 style="margin: 0">{{ sit.bail.locataire }} {{ E.pastille(sit.gravite) }}</h1>{% if not sit.bail.archive %}<span><a class="bouton" href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a></span>{% endif %}</div>
 <p class="sous-titre">Bail {{ sit.bail.code }} · {{ sit.bail.local }}</p>
 <nav class="onglets">
@@ -96,7 +96,7 @@
   <h2>Révisions</h2>
   {% if sit.bail.indice == 'Sans indexation' %}<p style="margin-top: 0"><span class="pastille info">Loyer fixe</span> Ce bail ne prévoit aucune indexation : son loyer n'est jamais révisé. L'abonnement Pennylane se renouvelle chaque année, pour douze mois, au même loyer.</p>{% endif %}
   <div class="defile"><table class="revisions">
-    <thead><tr><th>N°</th><th>Date</th><th>Indice</th><th class="num">Coefficient</th><th class="num">Loyer avant</th><th class="num">Loyer retenu</th><th>État</th><th>Décision, commentaire, courrier envoyé le</th><th>Courrier</th></tr></thead>
+    <thead><tr><th>N°</th><th>Date</th><th>Indice</th><th class="num">Coefficient</th><th class="num">Loyer avant</th><th class="num">Loyer retenu</th><th>État</th><th>Décision et validation du bailleur</th><th>Courrier, envoyé le</th></tr></thead>
     <tbody>
     {% for l in lignes %}{% set d = dec.get(l.echeance.numero, {}) %}
     <tr class="{{ 'a-venir' if l.echeance.date_revision > aujourdhui }}">
@@ -109,17 +109,28 @@
       <td class="num fort">{{ l.loyer_retenu | eur2 }}{% if l.variation_pct is not none and not l.statut.startswith('❄') %}<div class="discret petit">{{ '%+.2f' | format(l.variation_pct * 100) | replace('.', ',') }} %</div>{% endif %}
         {% if l.loyer_brut is not none and l.loyer_retenu is not none and l.loyer_retenu < l.loyer_brut and not l.statut.startswith('❄') %}<div class="discret petit">plafonné, calcul brut {{ l.loyer_brut | eur2 }}</div>{% endif %}</td>
       <td><span class="pastille {{ 'info' if l.statut.startswith('❄') else 'bloquant' if l.statut.startswith('⚠') else 'ok' if l.loyer_retenu is not none else 'neutre' }}">{{ l.statut | replace('✔ ', '') | replace('⚠ ', '') | replace('❄ ', '') }}</span></td>
-      <td><form method="post" action="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}" class="decision">
-        <select name="decision" aria-label="Décision">{% for x in DECISIONS %}<option{{ ' selected' if l.decision == x }}>{{ x }}</option>{% endfor %}</select>
-        <input type="text" name="commentaire" value="{{ d.commentaire or '' }}" placeholder="Commentaire, consigne" aria-label="Commentaire">
-        <input type="date" name="courrier_le" value="{{ d.courrier_le or '' }}" aria-label="Courrier envoyé le" title="Courrier envoyé le">
-        <button type="submit" title="Enregistrer la décision">OK</button></form></td>
-      <td>{% if l.loyer_precedent is not none and l.statut != 'À venir' %}<a href="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}/courrier.pdf">PDF</a>{% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="petit">{% if d.valide_le %}<span class="pastille {{ 'info' if l.statut.startswith('❄') else 'ok' }}">{{ d.decision }}</span> validée le {{ d.valide_le | date_fr }}, saisie par {{ d.valide_par or 'auteur inconnu' }}{% if d.commentaire %}<div class="discret">{{ d.commentaire }}</div>{% endif %}
+        {% elif l.echeance.date_revision < VALIDATION_DEPUIS %}<span class="discret">réputée validée</span>
+        {% elif l.loyer_retenu is not none %}<span class="pastille a_traiter">En attente de validation</span>
+        {% else %}<span class="discret">après l'indice</span>{% endif %}
+        {% if not sit.bail.archive %}<details class="agir" style="margin-left: 6px"><summary style="padding: 3px 9px; font-size: 12.5px">{{ 'Modifier' if d.valide_le else 'Valider' }}</summary>
+          <form method="post" action="/baux/{{ sit.bail.id }}/validation" class="volet">
+            <input type="hidden" name="date_revision" value="{{ l.echeance.date_revision.isoformat() }}"><input type="hidden" name="retour" value="/baux/{{ sit.bail.id }}">
+            <label>Décision du bailleur<select name="decision">{% for x in DECISIONS %}<option{{ ' selected' if l.decision == x }}>{{ x }}</option>{% endfor %}</select></label>
+            <label>Validée le<input type="date" name="valide_le" value="{{ d.valide_le or aujourdhui.isoformat() }}" max="{{ aujourdhui.isoformat() }}" required></label>
+            <label>Commentaire : par qui, par quel canal<input type="text" name="commentaire" value="{{ d.commentaire or '' }}" required maxlength="300"></label>
+            <button type="submit" class="principal">Valider</button>
+          </form></details>{% endif %}</td>
+      <td class="petit">{% if l.loyer_precedent is not none and l.statut != 'À venir' %}<a href="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}/courrier.pdf">PDF</a>
+        {% if not sit.bail.archive %}<form method="post" action="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}" class="decision" style="margin-top: 4px">
+          <input type="date" name="courrier_le" value="{{ d.courrier_le or '' }}" aria-label="Courrier envoyé le" title="Courrier envoyé le">
+          <button type="submit" title="Enregistrer la date d'envoi du courrier">OK</button></form>{% elif d.courrier_le %} envoyé le {{ d.courrier_le | date_fr }}{% endif %}
+        {% else %}<span class="discret">—</span>{% endif %}</td>
     </tr>
     {% else %}<tr><td colspan="9" class="discret">Aucune révision avant {{ aujourdhui.year + 2 * sit.bail.periodicite_revision_ans }}.</td></tr>{% endfor %}
     </tbody>
   </table></div>
-  <p class="discret petit" style="margin: 10px 0 0">Geler sans rattrapage : la hausse de l'année est abandonnée. Geler avec rattrapage : la révision suivante repart de l'indice de la dernière révision appliquée. Le courrier reprend la décision en vigueur.</p>
+  <p class="discret petit" style="margin: 10px 0 0">Valider, c'est matérialiser la décision du bailleur : appliquer la réindexation, ou la geler. Geler sans rattrapage : la hausse de l'année est abandonnée. Geler avec rattrapage : la révision suivante repart de l'indice de la dernière révision appliquée. Le courrier reprend la décision en vigueur.</p>
 </div>
 {% endif %}
 <div class="carte" id="factures">

@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS decisions (             -- décision du bailleur sur 
     courrier_le TEXT,
     auteur TEXT DEFAULT '',
     horodatage TEXT,
+    valide_le TEXT,                                  -- validation du bailleur : date, et utilisateur du cabinet qui l'a saisie
+    valide_par TEXT DEFAULT '',
     PRIMARY KEY (bail_id, numero)
 );
 CREATE TABLE IF NOT EXISTS pieces (                -- bail signé, avenants, courriers ; le fichier est sur disque
@@ -229,6 +231,7 @@ MIGRATIONS = {
     "envois": (("auteur", "TEXT DEFAULT ''"), ("nature", "TEXT DEFAULT 'abonnement'"), ("facture_id", "INTEGER"),
                ("lot", "TEXT DEFAULT ''"), ("verification", "TEXT DEFAULT ''"), ("acquitte", "TEXT DEFAULT ''")),
     "abonnements": (("parametres", "TEXT DEFAULT ''"),),
+    "decisions": (("valide_le", "TEXT"), ("valide_par", "TEXT DEFAULT ''")),
     "factures": (("reference", "TEXT DEFAULT ''"),),
 }
 
@@ -240,11 +243,16 @@ def connecter(chemin: Path | str = CHEMIN_DEFAUT) -> sqlite3.Connection:
     cx.row_factory = sqlite3.Row
     cx.execute("PRAGMA foreign_keys = ON")
     cx.executescript(SCHEMA)
+    ajoutees = set()
     for table, ajouts in MIGRATIONS.items():         # base créée par une version antérieure
         colonnes = {r["name"] for r in cx.execute(f"PRAGMA table_info({table})")}
         for nom, type_ in ajouts:
             if nom not in colonnes:
                 cx.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {type_}")
+                ajoutees.add((table, nom))
+    if ("decisions", "valide_le") in ajoutees:
+        # une décision saisie avant la validation du bailleur vaut validation, à sa date et par son auteur
+        cx.execute("UPDATE decisions SET valide_le=substr(horodatage, 1, 10), valide_par=auteur WHERE horodatage IS NOT NULL")
     cx.commit()
     return cx
 

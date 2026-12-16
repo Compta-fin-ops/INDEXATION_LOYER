@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titre %}Sociétés · Console des loyers{% endblock %}
+{% block contenu %}
+<div class="titre-actions"><h1 style="margin: 0">Sociétés</h1>
+  <span><a class="bouton" href="/etats">États du portefeuille</a>{% if utilisateur.role in ('validation', 'administrateur') %} <a class="bouton" href="/nouveau-dossier">Nouvelle société</a>{% endif %}</span></div>
+<p class="sous-titre">Une carte par société bailleresse. Un clic sur son nom ouvre sa fiche ; les liens du bas mènent droit à ses révisions, ses abonnements, son journal et ses états.</p>
+
+<form method="get" action="/baux" class="recherche">
+  <input type="search" name="q" placeholder="Chercher un bail : société, locataire, local, code" aria-label="Chercher un bail">
+  <button type="submit">Chercher</button>
+</form>
+
+{% if cartes %}
+<div class="cartes-societes">
+  {% for c in cartes %}{% set d = c.d %}
+  <div class="carte-societe">
+    <h2><a href="/dossiers/{{ d.code }}">{{ d.nom }}</a></h2>
+    <div class="discret petit">{{ c.nb_baux }} bail/baux{% if c.prochaine %} · prochaine réindexation le {{ c.prochaine | date_fr }}{% endif %}{% if c.collecte and c.collecte.message %} · <span class="negatif">lecture de Pennylane en échec</span>{% endif %}</div>
+    <div class="etat">
+      {% if c.compte.valider %}<a href="/dossiers/{{ d.code }}/revisions?action=valider"><span class="pastille a_traiter">{{ c.compte.valider }} à valider</span></a>{% endif %}
+      {% if c.compte.courrier %}<a href="/dossiers/{{ d.code }}/revisions?action=courrier"><span class="pastille a_traiter">{{ c.compte.courrier }} courrier(s)</span></a>{% endif %}
+      {% if c.compte.creer %}<a href="/dossiers/{{ d.code }}/abonnements"><span class="pastille a_traiter">{{ c.compte.creer }} à créer</span></a>{% endif %}
+      {% if c.bloquants %}<a href="/controle?dossier={{ d.code }}"><span class="pastille bloquant">{{ c.bloquants }} écart(s) bloquant(s)</span></a>{% endif %}
+      {% if c.a_traiter %}<a href="/controle?dossier={{ d.code }}"><span class="pastille a_traiter">{{ c.a_traiter }} écart(s) à traiter</span></a>{% endif %}
+      {% if not (c.compte.valider or c.compte.courrier or c.compte.creer or c.bloquants or c.a_traiter) %}<span class="pastille ok">Rien à faire</span>{% endif %}
+    </div>
+    <div class="liens">
+      <a href="/dossiers/{{ d.code }}/revisions">Révisions</a><a href="/dossiers/{{ d.code }}/abonnements">Abonnements</a><a href="/dossiers/{{ d.code }}/journal">Journal</a><a href="/dossiers/{{ d.code }}/etats">États</a>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="carte"><p style="margin: 0">Aucune société suivie. <a href="/nouveau-dossier">Créer la première</a>, ou <a href="/import">importer un classeur</a>.</p></div>
+{% endif %}
+{% endblock %}

@@ -12,32 +12,6 @@
   {% if a.archives %}<p class="petit discret" style="margin: 12px 0 0">{{ a.archives | length }} bail/baux archivé(s), hors suivi :
     {% for b in a.archives %}<a href="/baux/{{ b.id }}">{{ b.code }} {{ b.locataire }}</a>{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
-{% set p = a.produits %}{% if p and (p.lus or p.non_lus) %}
-<div class="carte" id="produits">
-  <h2>Produits de facturation</h2>
-  <p class="petit discret" style="margin-top: 0">Produits Pennylane portés par les lignes des abonnements en cours de cette société. La console ne lit pas le catalogue des produits : elle affiche leur numéro et le libellé de la ligne.</p>
-  <dl class="fiche">
-    {% for nature, titre in (('loyer', 'Loyer'), ('charges', 'Charges')) %}
-    <dt>{{ titre }}</dt><dd>{% for x in p[nature] %}produit n° {{ x.id }}{% if x.libelle %} <span class="discret">« {{ x.libelle }} »</span>{% endif %} · {{ x.baux }} bail/baux{% if not loop.last %}<br>{% endif %}{% else %}<span class="{{ 'negatif' if nature == 'loyer' and p.lus else 'discret' }}">aucun produit sur les lignes lues</span>{% endfor %}
-      {% if p[nature] | length > 1 %}<div class="discret petit">Plusieurs produits pour une même nature : à vérifier, sauf si c'est voulu.</div>{% endif %}</dd>
-    {% endfor %}
-    {% if p.sans %}<dt>Sans produit</dt><dd class="negatif">{{ p.sans }} ligne(s) de loyer ou de charges sans produit : voir l'état des baux concernés</dd>{% endif %}
-    {% if p.non_lus %}<dt>Non contrôlé</dt><dd class="discret">{{ p.non_lus }} abonnement(s) dont les lignes n'ont pas été lues : « Actualiser »</dd>{% endif %}
-  </dl>
-</div>
-{% endif %}
-{% set c = a.ibans %}{% if c and c.lus %}
-<div class="carte" id="ibans">
-  <h2>Paiement sur les factures</h2>
-  <p class="petit discret" style="margin-top: 0">IBAN lus dans les textes des abonnements en cours de cette société : mention spéciale, texte libre, description, lignes. L'abonnement Pennylane n'a pas de champ IBAN : s'il n'est dans aucun texte, il vient du modèle de facture ou des réglages de Pennylane, que la console ne lit pas.</p>
-  <dl class="fiche">
-    <dt>Moyen de paiement</dt><dd>{% for l, n in c.moyens %}{{ l }} · {{ n }} abonnement(s){% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
-    <dt>Conditions</dt><dd>{% for l, n in c.conditions %}{{ l }} · {{ n }} abonnement(s){% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
-    {% for x in c.ibans %}<dt>{{ 'IBAN' if loop.first else 'Autre IBAN' }}</dt><dd{% if not loop.first %} class="negatif"{% endif %}>{{ x.iban }} · {{ x.baux }} abonnement(s)</dd>{% endfor %}
-    {% if c.sans %}<dt>IBAN non lu</dt><dd class="{{ 'negatif' if c.ibans else 'discret' }}">{{ c.sans }} abonnement(s) dont les textes ne contiennent pas d'IBAN. Cela ne veut pas dire que leurs factures n'en portent pas : Pennylane peut l'imprimer de lui-même{{ '. Voir l’état des baux concernés' if c.ibans else '. À constater sur une facture dans Pennylane' }}</dd>{% endif %}
-  </dl>
-</div>
-{% endif %}
 {% if depots and depots.nb %}
 <div class="carte" id="depots">
   <h2>Dépôts de garantie</h2>
@@ -51,11 +25,4 @@
   <p class="petit discret" style="margin: 8px 0 0">Locataires sortis exclus. La situation des loyers en PDF reprend ce tableau bail par bail.</p>
 </div>
 {% endif %}
-<div class="carte">
-  <h2>Éditions</h2>
-  <p style="margin: 0 0 8px"><a class="fort" href="/dossiers/{{ d.code }}/situation-loyers.pdf">Situation des loyers à ce jour</a>, pour le gérant : loyers réindexés sur douze mois avec l'ancien et le nouveau loyer, réindexations à venir avec ou sans indice publié, chacune datée.</p>
-  <p style="margin: 0">État annuel des révisions de loyer :
-    {% for an in (aujourdhui.year, aujourdhui.year - 1) %}<a class="fort" href="/dossiers/{{ d.code }}/etat-revisions.pdf?annee={{ an }}">{{ an }}</a>{% if not loop.last %} · {% endif %}{% endfor %}
-    · <a href="/courriers?dossier={{ d.code }}">courriers de réindexation à éditer</a></p>
-</div>
 {% endblock %}

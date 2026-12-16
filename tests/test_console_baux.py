@@ -369,7 +369,7 @@ def test_accueil_suit_chaque_reindexation(console, indices):
     """La page d'accueil (baux par société) suit la réindexation : indice attendu, publié, courrier, abonnement suivant."""
     c, cx, bail_id, _ = console
     accueil = c.get("/baux").text
-    assert "Baux par société" in accueil and "Tableau de bord" not in accueil and "Loyers facturés" not in accueil
+    assert "Tous les baux" in accueil and "Tableau de bord" not in accueil and "Loyers facturés" not in accueil
     page = c.get("/baux?periode=annee_suivante").text
     assert "01/04/2027" in page and "ILC 2026 T4" in page and "Indice attendu" in page
     assert "Aucun bail ne correspond" in c.get("/baux?periode=annee_suivante&indice=publie").text
@@ -401,7 +401,19 @@ def test_courriers_en_lot_et_etat_annuel(console, indices):
     assert c.get("/courriers/lot.zip?horizon=180").status_code == 404
     insee.ecrire_cache([insee.Observation("ILC", "001532540", t, v, "A", "2026-12-20", "TEST", "2026-12-21")
                         for t, v in {**ILC, "2026-T4": 139.00}.items()], indices)
-    c.post(f"/baux/{bail_id}/revisions/4", data={"decision": "Geler – sans rattrapage", "commentaire": "accord du bailleur"})
+    # après validation seulement : tant que le bailleur n'a rien validé, aucun courrier ne part
+    page = c.get("/courriers?horizon=180").text
+    assert 'À envoyer <span class="compteur">0</span>' in page and "En attente de la validation du bailleur" in page
+    assert c.get("/courriers/lot.zip?horizon=180").status_code == 404
+    valider = {"date_revision": "2027-04-01", "valide_le": "2026-11-20", "commentaire": "accord du bailleur", "retour": "/dossiers/HALLES/revisions"}
+    r = c.post(f"/baux/{bail_id}/validation", data={**valider, "decision": "Geler – sans rattrapage"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/dossiers/HALLES/revisions?message=")
+    c.post("/baux/2/validation", data={**valider, "decision": "Appliquer", "commentaire": "OK par mail du 19/11"})
+    v = cx.execute("SELECT * FROM decisions WHERE bail_id=2 AND numero=4").fetchone()
+    assert (v["decision"], v["valide_le"], v["valide_par"], v["commentaire"]) == ("Appliquer", "2026-11-20", "test.administrateur", "OK par mail du 19/11")
+    for refus in ({"valide_le": "2027-01-01"}, {"commentaire": " "}, {"decision": "Reporter"}, {"date_revision": "2031-07-14"}):
+        r = c.post("/baux/2/validation", data={**valider, "decision": "Appliquer", **refus}, follow_redirects=False)
+        assert "erreur=" in r.headers["location"], refus       # date future, commentaire vide, décision inconnue, révision inexistante
     page = c.get("/courriers?horizon=180").text
     assert 'À envoyer <span class="compteur">2</span>' in page and "Opticien Durand" in page and "Gel" in page
     r = c.get("/courriers/lot.zip?horizon=180")
@@ -476,4 +488,4 @@ def test_situation_des_loyers_pour_le_gerant(console, indices):
                                                       "loyer": 7000.0, "prochaine": None}]}, AUJ)
     assert pdf.startswith(b"%PDF") and len(pdf) > 2500
     assert c.get("/dossiers/INCONNU/situation-loyers.pdf").status_code == 404
-    assert "Situation des loyers à ce jour" in c.get("/dossiers/HALLES").text
+    assert "Situation des loyers à date" in c.get("/dossiers/HALLES/etats").text

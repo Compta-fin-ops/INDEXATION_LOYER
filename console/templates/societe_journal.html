@@ -1,0 +1,51 @@
+{% extends "base.html" %}{% import "_societe.html" as S with context %}
+{% block titre %}Journal · {{ d.nom }} · Console des loyers{% endblock %}
+{% block contenu %}
+{{ S.entete(d, onglet, collectes) }}
+<div class="carte">
+  <h2>Suivi des révisions</h2>
+  {% if suivi %}
+  <div class="defile"><table>
+    <thead><tr><th>Date d'effet</th><th>Bail</th><th>Indice</th><th class="num">Ancien loyer</th><th class="num">Nouveau loyer</th><th>Validation du bailleur</th><th>Courrier</th><th>Pennylane</th></tr></thead>
+    <tbody>
+    {% for r in suivi %}{% set v = r.valide %}
+    <tr class="{{ 'a-venir' if r.date > aujourdhui }}">
+      <td class="fort">{{ r.date | date_fr }}</td>
+      <td><a href="/baux/{{ r.bail.id }}">{{ r.bail.code }}</a> {{ r.bail.locataire }}</td>
+      <td class="petit">{{ r.indice }}{% if r.valeur is not none %} : {{ ('%g' | format(r.valeur)) | replace('.', ',') }}{% endif %}</td>
+      <td class="num">{{ r.avant | eur2 }}</td>
+      <td class="num fort">{% if r.apres is not none %}{{ r.apres | eur2 }}{% else %}<span class="discret">indice non publié</span>{% endif %}</td>
+      <td class="petit">{% if v and v.valide_le %}<span class="pastille {{ 'info' if v.decision != DECISIONS_APPLIQUER else 'ok' }}">{{ v.decision }}</span>
+          <div>le {{ v.valide_le | date_fr }}, saisie par {{ v.valide_par or 'auteur inconnu' }}</div>{% if v.commentaire %}<div class="discret">{{ v.commentaire }}</div>{% endif %}
+        {% elif v %}<span class="discret" title="Révision antérieure au {{ VALIDATION_DEPUIS | date_fr }}, date de mise en service de la validation">réputée validée</span>
+        {% elif r.apres is none %}<span class="discret">—</span>
+        {% else %}<a href="/dossiers/{{ d.code }}/revisions?action=valider"><span class="pastille a_traiter">En attente de validation</span></a>{% endif %}</td>
+      <td class="petit">{% if r.courrier_le %}envoyé le {{ r.courrier_le | date_fr }}{% else %}<span class="discret">—</span>{% endif %}</td>
+      <td class="petit">{% for e in r.envois %}<div><a href="/envois/{{ e.id }}">{{ 'Rappel' if e.nature == 'facture' else 'Abonnement' }} créé le {{ e.horodatage[:10] | date_fr }}</a>{% if e.mode == 'simulation' %} <span class="discret">(simulé)</span>{% endif %}</div>{% else %}<span class="discret">—</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Historique de suivi, pas un journal comptable. Loyers annuels hors taxes et hors charges. La colonne « Pennylane » ne montre que ce que la console a créé : un abonnement créé à la main dans Pennylane se lit dans l'onglet <a href="/dossiers/{{ d.code }}/abonnements">Abonnements</a>.</p>
+  {% else %}<p class="discret" style="margin: 0">Aucune révision à ce jour.</p>{% endif %}
+</div>
+
+<div class="deux">
+  <div class="carte">
+    <h2>Envois à Pennylane <span class="compteur">{{ nb_envois }}</span></h2>
+    <ul class="liste">
+    {% for e in envois %}<li><span><a class="fort" href="/envois/{{ e.id }}">{{ 'Facture de rappel' if e.nature == 'facture' else 'Abonnement' }} · {{ e.bail_code }}</a> {{ e.locataire }}
+        <div class="discret petit">{{ e.horodatage[:10] | date_fr }} à {{ e.horodatage[11:16] }} · {{ e.auteur or 'auteur inconnu' }}{% if e.mode == 'simulation' %} · simulé{% endif %}</div></span>
+      <span class="pastille {{ {'créé': 'ok', 'refusé': 'a_traiter', 'incertain': 'bloquant'}.get(e.etat, 'neutre') }}">{{ e.etat | capitalize }}</span></li>
+    {% else %}<li><span class="discret">Aucun envoi pour cette société.</span></li>{% endfor %}
+    </ul>
+  </div>
+  <div class="carte">
+    <h2>Dernières actions</h2>
+    <ul class="liste">
+    {% for h in historique %}<li><span><span class="fort">{{ h.action }}</span>{% if h.detail %}<div class="discret petit">{{ h.detail }}</div>{% endif %}</span><span class="discret petit">{{ h.horodatage[:10] | date_fr }} · {{ h.auteur }}</span></li>
+    {% else %}<li><span class="discret">Aucune action enregistrée.</span></li>{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

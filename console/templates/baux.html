@@ -1,7 +1,8 @@
 {% extends "base.html" %}{% import "_baux.html" as B with context %}
 {% block titre %}Baux · Console des loyers{% endblock %}
 {% block contenu %}
-<h1>Baux par société</h1>
+<div class="fil"><a href="/societes">Sociétés</a> / Tous les baux</div>
+<h1>Tous les baux</h1>
 <p class="sous-titre">{{ nb_baux }} bail/baux affiché(s){% if params %} · <a href="/baux">retirer tous les filtres</a>{% endif %}. <a href="/nouveau-dossier">Nouvelle société</a> · <a href="/import">Importer des baux</a></p>
 {% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}.</div>{% endfor %}
 

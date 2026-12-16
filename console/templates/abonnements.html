@@ -1,10 +1,13 @@
-{% extends "base.html" %}
-{% block titre %}Abonnements · Console des loyers{% endblock %}
+{% extends "base.html" %}{% import "_societe.html" as S with context %}{% import "_facturation.html" as F with context %}
+{% block titre %}Abonnements · {{ d.nom ~ ' · ' if d }}Console des loyers{% if d and a %}{{ F.cartes(a, d) }}{% endif %}
+{% endblock %}
 {% macro bail(b, d) %}<a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}<div class="discret petit"><a href="/dossiers/{{ d.code }}">{{ d.nom }}</a></div>{% endmacro %}
 {% macro nature(c) %}{{ 'Facture de rappel' if c.nature == 'facture' else 'Abonnement' }}{% endmacro %}
 {% block contenu %}
-<h1>Abonnements</h1>
-<p class="sous-titre">Ce qu'il faut créer dans Pennylane : l'abonnement de la période suivante au loyer réindexé, et la facture de rappel quand une réindexation est passée à l'ancien loyer. Tout naît en brouillon, rien n'est modifié ni supprimé.</p>
+{% if d %}{{ S.entete(d, onglet, collectes) }}
+{% else %}<div class="fil"><a href="/">À faire</a> / Créations en lot</div>
+<h1>Créations en lot</h1>
+<p class="sous-titre">Toutes les sociétés : les abonnements au nouveau loyer et les factures de rappel prêts à créer dans Pennylane. Tout naît en brouillon, rien n'est modifié ni supprimé. Les abonnements d'une société se consultent dans l'onglet « Abonnements » de sa fiche.</p>{% endif %}
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}.</div>{% endfor %}
@@ -30,17 +33,38 @@
 <div class="tuiles chaine">
   <a class="tuile {{ 'attention' if prets else 'bon' }}" href="#prets"><div class="libelle">Prêts à créer</div><div class="valeur">{{ prets | length }}</div><div class="note">tous les contrôles passent</div></a>
   <a class="tuile {{ 'alerte' if bloques or a_corriger else 'bon' }}" href="#bloques"><div class="libelle">Bloqués</div><div class="valeur">{{ bloques | length + a_corriger | length }}</div><div class="note">une correction est nécessaire, le motif dit laquelle</div></a>
-  <a class="tuile" href="#plus-tard"><div class="libelle">Pas encore créables</div><div class="valeur">{{ plus_tard | length }}</div><div class="note">en attente d'un indice ou du terme de l'abonnement</div></a>
+  <a class="tuile" href="#plus-tard"><div class="libelle">Pas encore créables</div><div class="valeur">{{ plus_tard | length }}</div><div class="note">en attente de la validation du bailleur, d'un indice ou du terme de l'abonnement</div></a>
   <a class="tuile bon" href="#a-jour"><div class="libelle">À jour</div><div class="valeur">{{ a_jour | length }}</div><div class="note">période suivante créée, ou rien à renouveler</div></a>
 </div>
 
-<form method="get" action="/abonnements" class="recherche">
-  <label class="choix">Société
-    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Toutes</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
-  <button type="submit">Afficher</button>
-</form>
+{% if d %}
+<div class="carte" id="lus">
+  <h2>Abonnements lus dans Pennylane <span class="compteur">{{ lus | length }}</span></h2>
+  {% if lus %}
+  <div class="defile"><table>
+    <thead><tr><th>N°</th><th>Bail</th><th>Libellé</th><th>Statut</th><th>Période</th><th class="num">Montant HT par occurrence</th><th>Factures générées</th></tr></thead>
+    <tbody>
+    {% for x in lus %}
+    <tr class="{{ 'a-venir' if x.statut in ('finished', 'stopped') }}">
+      <td>{{ x.id }}</td>
+      <td>{% if x.bail %}<a class="fort" href="/baux/{{ x.bail.id }}">{{ x.bail.code }}</a> {{ x.bail.locataire }}{% else %}<span class="negatif">sans bail</span>{% if x.client %}<div class="discret petit">{{ x.client.nom }}</div>{% endif %}{% endif %}</td>
+      <td class="petit">{{ x.label }}</td>
+      <td><span class="pastille {{ {'in_progress': 'ok', 'not_started': 'info', 'draft': 'a_traiter', 'pending': 'a_traiter'}.get(x.statut, 'neutre') }}">{{ STATUTS.get(x.statut, x.statut) | capitalize }}</span></td>
+      <td class="petit">du {{ x.debut | date_fr }}{{ ' au ' ~ (x.fin | date_fr) if x.fin else ', sans terme' }}{% if x.prochaine_occurrence and x.statut in ('in_progress', 'not_started') %}<div class="discret">prochaine occurrence le {{ x.prochaine_occurrence | date_fr }}</div>{% endif %}</td>
+      <td class="num">{{ x.montant_ht | eur2 }}</td>
+      <td class="petit">{{ MODES.get(x.mode, x.mode) }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Tels que lus à la dernière collecte. La console ne les modifie pas : elle crée l'abonnement de la période suivante, ci-dessous. Un abonnement « sans bail » se rattache en créant son bail, depuis l'onglet <a href="/dossiers/{{ d.code }}">Baux</a>.</p>
+  {% else %}<p class="discret" style="margin: 0">Aucun abonnement lu dans Pennylane pour cette société.{% if d.source_referentiel != 'portefeuille fictif' %} Vérifier la <a href="/dossiers/{{ d.code }}/pennylane">connexion</a>, puis « Actualiser ».{% endif %}</p>{% endif %}
+</div>
+<h2 style="margin: 26px 0 12px">À créer dans Pennylane</h2>
+{% endif %}
 
 <form method="post" action="/creations">
+{% if d %}<input type="hidden" name="dossier" value="{{ d.code }}">{% endif %}
 <div class="carte" id="prets">
   <h2>Prêts à créer <span class="compteur">{{ prets | length }}</span></h2>
   {% if prets %}
@@ -109,7 +133,7 @@
     <tbody>
     {% for s in plus_tard %}
     <tr><td class="fort">{{ s.date | date_fr }}</td><td>{{ bail(s.bail, s.dossier) }}</td>
-      <td class="petit">{% if s.etat == 'attente' %}<span class="pastille neutre">Indice</span><div class="discret">{{ s.r.indice | replace('-', ' ') }}</div>{% else %}<span class="pastille neutre">Terme</span><div class="discret">{{ s.sit.courant.fin | date_fr }}</div>{% endif %}</td>
+      <td class="petit">{% if s.etat == 'a_valider' %}<span class="pastille a_traiter">Validation du bailleur</span>{% elif s.etat == 'attente' %}<span class="pastille neutre">Indice</span><div class="discret">{{ s.r.indice | replace('-', ' ') }}</div>{% else %}<span class="pastille neutre">Terme</span><div class="discret">{{ s.sit.courant.fin | date_fr }}</div>{% endif %}</td>
       <td class="pourquoi">{{ s.texte }}</td>
       <td class="petit">{% if s.lien %}<a class="fort" href="{{ s.lien }}">{{ s.bouton }}</a>{% endif %}</td></tr>
     {% endfor %}
@@ -117,6 +141,8 @@
   </table></div>
   {% else %}<p class="discret" style="margin: 0">Aucun.</p>{% endif %}
 </div>
+
+{% if rappels_a_valider %}<p class="petit discret">{{ rappels_a_valider | length }} facture(s) de rappel attendent aussi la validation de leur révision : {% for c in rappels_a_valider %}<a href="/dossiers/{{ c.bail.dossier }}/revisions?action=valider">{{ c.bail.code }} {{ c.bail.locataire }}</a>{{ ' · ' if not loop.last }}{% endfor %}.</p>{% endif %}
 
 <div class="carte" id="a-jour">
   <details class="replie"><summary>À jour <span class="compteur">{{ a_jour | length }}</span></summary>
@@ -144,7 +170,8 @@
     {% endfor %}
     </tbody>
   </table></div>
-  <p class="petit" style="margin: 10px 0 0"><a href="/envois">Tout le journal →</a></p>
+  <p class="petit" style="margin: 10px 0 0">{% if d %}<a href="/dossiers/{{ d.code }}/journal">Journal de la société →</a>{% else %}<a href="/envois">Tout le journal des envois →</a>{% endif %}</p>
   {% else %}<p class="discret" style="margin: 0">Aucune création pour l'instant.</p>{% endif %}
 </div>
+{% if d and a %}{{ F.cartes(a, d) }}{% endif %}
 {% endblock %}

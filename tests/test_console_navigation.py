@@ -71,26 +71,92 @@ def test_etats_pages_et_exports(console, indices):
     assert "Loyers à douze mois édités" in " ".join(r["action"] for r in cx.execute("SELECT action FROM historique"))
 
 
-def test_a_faire_abonnements_controle_et_cycle_du_bail(console):
+def test_parcours_je_vois_j_agis_je_controle(console, indices):
+    """Indice attendu, publié, validé par le bailleur, courrier, puis création : une seule action proposée à chaque étape."""
     c, cx, bail_id, _ = console
-    accueil = c.get("/").text
-    for texte in ("Courriers à envoyer", "Abonnements à créer", "Écarts avec Pennylane", "Indices attendus", "Prochaines réindexations"):
-        assert texte in accueil
-    # sans abonnement dans Pennylane, le bail est à créer, et le contrôle le signale comme bloquant
-    abonnements = c.get("/abonnements").text
-    bloques = abonnements.split('id="bloques"')[1].split('id="plus-tard"')[0]       # base sans jeton d'écriture : bloqué, et dit pourquoi
-    assert 'Bloqués <span class="compteur">1</span>' in abonnements and "Boulangerie Martin" in bloques and "Aucun jeton d&#39;écriture" in bloques
-    controle = c.get("/controle").text
-    assert "Bail sans abonnement" in controle and "bloquant(s)" in controle
-    assert "Aucun écart" in c.get("/controle?type=DOUBLON").text
-    # abonnement en cours jusqu'au 31/03/2027, borné à la réindexation : rien à créer avant l'indice 2026-T4
+    # abonnement en cours jusqu'au 01/03/2027, borné à la réindexation du 01/04/2027
+    loyer = cx.execute("SELECT loyer_attendu_annuel FROM baux WHERE id=?", (bail_id,)).fetchone()[0]
     cx.execute("""INSERT INTO abonnements (id, dossier, customer_id, label, statut, mode, debut, fin, type_regle, intervalle, montant_ht)
                   VALUES (701, 'HALLES', 4242, 'Loyer', 'in_progress', 'awaiting_validation', '2026-04-01', '2027-03-01', 'monthly', 1, ?)""",
-               (round((cx.execute("SELECT loyer_attendu_annuel FROM baux WHERE id=?", (bail_id,)).fetchone()[0] + 1200) / 12, 2),))
+               (round((loyer + 1200) / 12, 2),))
     cx.commit()
-    abonnements = c.get("/abonnements").text
-    plus_tard = abonnements.split('id="plus-tard"')[1].split('id="a-jour"')[0]
-    assert "Boulangerie Martin" in plus_tard and "Dès la publication de l&#39;indice ILC 2026 T4" in plus_tard and "01/04/2027" in plus_tard
-    fiche = c.get(f"/baux/{bail_id}").text
+    corps = lambda url: c.get(url).text.split("</header>")[1]
+    # je vois : la ligne attend son indice, aucune action
+    accueil = corps("/?horizon=180")
+    assert "SCI des Halles" in accueil and "Boulangerie Martin" in accueil and "01/04/2027" in accueil
+    assert "Attendre l&#39;indice ILC 2026 T4" in accueil and ">Valider<" not in accueil
+    plus_tard = corps("/dossiers/HALLES/abonnements").split('id="plus-tard"')[1].split('id="a-jour"')[0]
+    assert "Dès la publication de l&#39;indice ILC 2026 T4" in plus_tard
+    # l'indice paraît : en attente de validation du bailleur, et rien d'autre n'est proposé
+    insee.ecrire_cache([insee.Observation("ILC", "001532540", t, v, "A", "2026-12-20", "TEST", "2026-12-21")
+                        for t, v in {**ILC, "2026-T4": 139.00}.items()], indices)
+    accueil = corps("/?horizon=180")
+    assert "En attente de validation bailleur" in accueil and f'action="/baux/{bail_id}/validation"' in accueil
+    assert "Créer l&#39;abonnement" not in accueil and "Dater comme envoyé" not in accueil
+    fiche = corps(f"/baux/{bail_id}")
     cycle = fiche.split("Cycle du bail")[1].split('<div class="deux">')[0]
-    assert "Indice attendu" in cycle and "Après l&#39;indice" in cycle and "Le saisir" in cycle
+    assert cycle.index("Réindexation") < cycle.index("Validation du bailleur") < cycle.index("Courrier au locataire") < cycle.index("Abonnement suivant")
+    assert "Après validation" in cycle and "Valider</a>" in cycle
+    assert "Révision validée par le bailleur" in corps(f"/baux/{bail_id}/abonnement")        # verrou sur la création
+    # j'agis : le bailleur valide, l'action suivante est le courrier, puis l'abonnement
+    r = c.post(f"/baux/{bail_id}/validation", follow_redirects=False, data={
+        "date_revision": "2027-04-01", "decision": "Appliquer", "valide_le": "2026-11-21", "commentaire": "OK confirmé par mail du 21/11", "retour": "/?horizon=180"})
+    assert r.status_code == 303 and r.headers["location"].startswith("/?horizon=180&message=")
+    accueil = corps("/?horizon=180")
+    assert "Validée</span>" in accueil and "le 21/11/2026, test.administrateur" in accueil and "Dater comme envoyé" in accueil
+    r = c.post("/courriers", data={"revision": [f"{bail_id}:4"], "envoye_le": "2026-11-22", "retour": "/?horizon=180"}, follow_redirects=False)
+    assert r.headers["location"].startswith("/?horizon=180&message=")
+    accueil = corps("/?horizon=180")
+    assert "Courrier envoyé le 22/11/2026" in accueil and f'href="/baux/{bail_id}/abonnement"' in accueil
+    assert "Révision validée par le bailleur" in corps(f"/baux/{bail_id}/abonnement")        # le contrôle est passé au vert
+    # je contrôle : le journal garde la validation, l'état annuel aussi ; les écarts sont sur leur page
+    journal = corps("/dossiers/HALLES/journal")
+    assert "OK confirmé par mail du 21/11" in journal and "saisie par test.administrateur" in journal and "envoyé le 22/11/2026" in journal
+    assert "réputée validée" in journal                       # révisions antérieures à la mise en service
+    ws = load_workbook(io.BytesIO(c.get("/etats/etat-reindexations.xlsx?dossier=HALLES&annee=2027").content)).active
+    ligne = dict(zip([x.value for x in ws[1]], [x.value for x in ws[2]]))
+    assert ligne["Validée le"].date() == date(2026, 11, 21) and ligne["Validation saisie par"] == "test.administrateur"
+    assert ligne["Commentaire de validation"] == "OK confirmé par mail du 21/11"
+    assert c.get("/dossiers/HALLES/etat-revisions.pdf?annee=2027").content.startswith(b"%PDF")
+    controle = corps("/controle")
+    assert "Par société" in controle and "SCI des Halles" in controle
+    assert "Aucun écart" in corps("/controle?type=DOUBLON")
+
+
+def test_validation_exigee_a_partir_de_la_mise_en_service(console):
+    """Une décision saisie comme avant vaut validation ; une révision antérieure à la mise en service est réputée validée."""
+    c, cx, bail_id, _ = console
+    assert cx.execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()[0] == AUJ.isoformat()
+    c.post(f"/baux/{bail_id}/revisions/3", data={"decision": "Geler – sans rattrapage", "commentaire": "accord du gérant"})
+    v = cx.execute("SELECT * FROM decisions WHERE bail_id=? AND numero=3", (bail_id,)).fetchone()
+    assert (v["valide_le"], v["valide_par"]) == (AUJ.isoformat(), "test.administrateur")
+    # dater le courrier ne touche ni à la décision ni à la validation
+    c.post(f"/baux/{bail_id}/revisions/3", data={"courrier_le": "2026-11-22"})
+    v = cx.execute("SELECT * FROM decisions WHERE bail_id=? AND numero=3", (bail_id,)).fetchone()
+    assert (v["decision"], v["commentaire"], v["courrier_le"], v["valide_le"]) == ("Geler – sans rattrapage", "accord du gérant", "2026-11-22", AUJ.isoformat())
+    fiche = c.get(f"/baux/{bail_id}").text
+    assert "réputée validée" in fiche and "validée le 22/11/2026, saisie par test.administrateur" in fiche
+
+
+def test_base_d_une_version_anterieure(tmp_path):
+    """Une base d'avant la validation s'ouvre : colonnes ajoutées, décisions déjà saisies reprises comme validées."""
+    from console import db, simulation
+    from console.app import creer_app
+    chemin = tmp_path / "ancienne.sqlite"
+    cx = db.connecter(chemin)
+    simulation.charger_demo(cx, AUJ)
+    bail = cx.execute("SELECT id FROM baux LIMIT 1").fetchone()["id"]
+    cx.execute("""INSERT INTO decisions (bail_id, numero, decision, commentaire, auteur, horodatage)
+                  VALUES (?, 3, 'Geler – sans rattrapage', 'accord du gérant', 'jm', '2026-10-05T10:00:00')""", (bail,))
+    cx.execute("ALTER TABLE decisions DROP COLUMN valide_le")
+    cx.execute("ALTER TABLE decisions DROP COLUMN valide_par")
+    cx.execute("DELETE FROM reglages WHERE cle='validation_depuis'")
+    cx.commit()
+    cx.close()
+    creer_app(chemin, date(2026, 12, 17))
+    cx = db.connecter(chemin)
+    v = cx.execute("SELECT * FROM decisions").fetchone()
+    assert (v["decision"], v["valide_le"], v["valide_par"], v["commentaire"]) == ("Geler – sans rattrapage", "2026-10-05", "jm", "accord du gérant")
+    assert cx.execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()[0] == "2026-12-17"
+    creer_app(chemin, date(2027, 3, 1))                      # la date de mise en service ne bouge plus ensuite
+    assert db.connecter(chemin).execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()[0] == "2026-12-17"

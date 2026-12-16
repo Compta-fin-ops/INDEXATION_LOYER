@@ -1,13 +1,14 @@
-{% extends "base.html" %}
-{% block titre %}États · Console des loyers{% endblock %}
+{% extends "base.html" %}{% import "_societe.html" as S with context %}
+{% block titre %}États · {{ d.nom ~ ' · ' if d }}Console des loyers{% endblock %}
 {% macro pct(x) %}{% if x is none %}—{% else %}{{ ('%+.2f' | format(x * 100)) | replace('.', ',') | replace('-', '−') }} %{% endif %}{% endmacro %}
 {% block contenu %}
-<h1>États</h1>
-<p class="sous-titre">Les documents à remettre au client ou à retravailler : loyers des douze prochains mois, situation des loyers, état annuel des réindexations. En PDF pour le client, en Excel pour retravailler les chiffres.</p>
+{% set base = '/dossiers/' ~ d.code ~ '/etats' if d else '/etats' %}
+{% if d %}{{ S.entete(d, onglet, collectes) }}
+{% else %}<div class="fil"><a href="/societes">Sociétés</a> / États du portefeuille</div>
+<h1>États du portefeuille</h1>
+<p class="sous-titre">Toutes les sociétés réunies : loyers des douze prochains mois, situation des loyers, réindexations de l'année. Les états d'une société, à remettre à son gérant, sont dans l'onglet « États » de sa fiche.</p>{% endif %}
 
-<form method="get" action="/etats" class="recherche">
-  <label class="choix">Périmètre
-    <select name="dossier" onchange="this.form.requestSubmit()"><option value="">Tout le portefeuille</option>{% for code, nom in noms.items() %}<option value="{{ code }}"{{ ' selected' if code == dossier }}>{{ nom }}</option>{% endfor %}</select></label>
+<form method="get" action="{{ base }}" class="recherche">
   <label class="choix">Douze mois à partir de
     <input type="month" name="debut" value="{{ debut }}" onchange="this.form.requestSubmit()"></label>
   <input type="hidden" name="annee" value="{{ annee }}">
@@ -28,7 +29,7 @@
     <thead><tr><th>Bail</th><th class="num">Loyer annuel en vigueur</th><th>Réindexation dans la période</th><th class="num">Loyer annuel en fin de période</th><th class="num">Loyers de la période</th><th class="num">Apport</th><th class="num">Écart Pennylane</th></tr></thead>
     <tbody>
     {% for s in societes %}
-    {% if societes | length > 1 %}<tr class="groupe"><td colspan="7" class="fort"><a href="/etats?dossier={{ s.code }}&amp;debut={{ debut }}">{{ s.nom }}</a></td></tr>{% endif %}
+    {% if societes | length > 1 %}<tr class="groupe"><td colspan="7" class="fort"><a href="/dossiers/{{ s.code }}/etats?debut={{ debut }}">{{ s.nom }}</a></td></tr>{% endif %}
     {% for l in s.lignes %}{% set b = l.bail %}
     <tr>
       <td><a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}{% if l.sortie %}<div class="discret petit">sortie le {{ l.sortie | date_fr }}</div>{% endif %}</td>
@@ -60,9 +61,9 @@
   </div>
   <div class="carte">
     <div class="titre-actions"><h2 style="margin: 0">Réindexations de l'année</h2>
-      <form method="get" action="/etats"><input type="hidden" name="dossier" value="{{ dossier }}"><input type="hidden" name="debut" value="{{ debut }}">
+      <form method="get" action="{{ base }}"><input type="hidden" name="debut" value="{{ debut }}">
         <select name="annee" onchange="this.form.requestSubmit()" aria-label="Année">{% for a in annees %}<option{{ ' selected' if a == annee }}>{{ a }}</option>{% endfor %}</select></form></div>
-    <p class="petit">Réindexations passées et à venir de l'année {{ annee }} : indices, coefficient, loyers avant et après, suite donnée et date du courrier.</p>
+    <p class="petit">Réindexations passées et à venir de l'année {{ annee }} : indices, coefficient, loyers avant et après, décision et validation du bailleur, date du courrier.</p>
     <ul class="liste">
     {% for code, nom in noms.items() if not dossier or code == dossier %}<li><span>{{ nom }}</span><span><a href="/dossiers/{{ code }}/etat-revisions.pdf?annee={{ annee }}">PDF</a> · <a href="/etats/etat-reindexations.xlsx?dossier={{ code }}&amp;annee={{ annee }}">Excel</a></span></li>{% endfor %}
     {% if not dossier and noms | length > 1 %}<li><span class="fort">Tout le portefeuille</span><span><a href="/etats/etat-reindexations.xlsx?annee={{ annee }}">Excel</a></span></li>{% endif %}

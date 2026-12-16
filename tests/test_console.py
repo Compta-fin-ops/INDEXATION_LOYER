@@ -332,42 +332,59 @@ def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):
     c = client_connecte(creer_app(chemin, AUJ), chemin)
     accueil = c.get("/baux").text
     entete = accueil.split("</header>")[0]
-    menu = entete.split('aria-label="Menu">')[1]
-    # le menu suit les tâches ; le référentiel (baux, journal, réglages) est à part, en petit
-    taches = ["À faire", "Réindexations", "Courriers", "Abonnements", "Contrôle Pennylane", "États"]
-    assert [menu.index(f">{x}<") for x in taches] == sorted(menu.index(f">{x}<") for x in taches)
-    for lien in ('href="/"', 'href="/reindexations"', 'href="/courriers"', 'href="/abonnements"', 'href="/controle"', 'href="/etats"'):
+    menu = entete.split('aria-label="Menu">')[1].split("</nav>")[0]
+    # le menu suit le parcours : je vois (à faire, sociétés), je contrôle, et le paramétrage à part
+    entrees = ["À faire", "Sociétés", "Contrôle Pennylane", "Paramétrage"]
+    assert [menu.index(f">{x}<") for x in entrees] == sorted(menu.index(f">{x}<") for x in entrees) and menu.count("<a ") == 4
+    for lien in ('href="/"', 'href="/societes"', 'href="/controle"', 'href="/reglages"'):
         assert lien in menu
-    for lien in ('href="/baux"', 'href="/envois"', 'href="/reglages"'):
-        assert lien in entete and lien not in menu
-    assert "<h1>À faire</h1>" in c.get("/").text                                # on ouvre sur ce qu'il y a à faire
-    # la page « Réindexations » : un calendrier en lecture, une ligne par révision ; les actions ont leur page
-    page = c.get("/reindexations").text.split("</header>")[1]
-    for texte in ("1 · Indice attendu", "2 · Courriers à envoyer", "3 · À créer dans Pennylane", "Terminées"):
+    # « À faire » : toutes les réindexations, triées par date d'effet, une action par ligne ; rien à cocher ici
+    page = c.get("/").text.split("</header>")[1]
+    assert "<h1>À faire</h1>" in page and 'name="choix"' not in page and "Renouvellement" in page
+    for texte in ("1 · À valider", "2 · Courriers à envoyer", "3 · À créer dans Pennylane", "Indice attendu", "Contrôle Pennylane"):
         assert texte in page
-    assert 'name="choix"' not in page and "<form method=\"post\"" not in page and "Renouvellement" in page
-    attente = c.get("/reindexations?etape=indice").text
-    assert "Attendu</span>" in attente and "À créer</span>" not in attente and "après l'indice" in attente
-    creer = c.get("/abonnements?dossier=MOULIN").text
-    assert 'name="choix"' in creer and "Créer les brouillons cochés" in creer and "SCI des Halles" not in creer.split("<table")[1]
-    assert creer.index('id="prets"') < creer.index('id="bloques"') < creer.index('id="plus-tard"')     # ce qui peut partir d'abord
-    for ancienne, cible in (("/creations", "/abonnements"), ("/reindexations?etape=creer", "/abonnements"),
-                            ("/reindexations?etape=courrier&horizon=180", "/courriers?horizon=180"), ("/?etape=creer", "/abonnements")):
+    attente = c.get("/?action=attente").text.split("</header>")[1]
+    assert "En attente</span>" in attente and "Attendre l&#39;indice" in attente and ">Valider<" not in attente
+    # les sociétés : une carte chacune, avec l'accès direct à ses onglets
+    liste = c.get("/societes").text
+    for lien in ("/dossiers/MOULIN/revisions", "/dossiers/MOULIN/abonnements", "/dossiers/MOULIN/journal", "/dossiers/MOULIN/etats"):
+        assert f'href="{lien}"' in liste and c.get(lien).status_code == 200, lien
+    # onglet Abonnements : ceux lus dans Pennylane, puis ce qui est à créer. Rien n'est prêt avant la validation du bailleur
+    avant = c.get("/dossiers/MOULIN/abonnements").text
+    assert "Abonnements lus dans Pennylane" in avant and 'name="choix"' not in avant and "Validation du bailleur</span>" in avant
+    cx = db.connecter(chemin)
+    for b in cx.execute("SELECT id, date_prochaine_revision AS d FROM baux WHERE dossier='MOULIN' AND loyer_prochain_annuel IS NOT NULL").fetchall():
+        c.post(f"/baux/{b['id']}/validation", data={"date_revision": b["d"], "decision": "Appliquer", "valide_le": AUJ.isoformat(),
+                                                    "commentaire": "validé en rendez-vous"})
+    creer = c.get("/dossiers/MOULIN/abonnements").text
+    assert 'name="choix"' in creer and "Créer les brouillons cochés" in creer and "Validation du bailleur</span>" not in creer
+    journal = c.get("/dossiers/MOULIN/journal").text
+    assert "Suivi des révisions" in journal and "validé en rendez-vous" in journal and "saisie par test.administrateur" in journal
+    assert "SCI des Halles" not in creer.split("</header>")[1]
+    assert creer.index('id="lus"') < creer.index('id="prets"') < creer.index('id="bloques"') < creer.index('id="plus-tard"')
+    for ancienne, cible in (("/creations", "/abonnements"), ("/reindexations?etape=creer", "/abonnements"), ("/reindexations", "/"),
+                            ("/reindexations?etape=courrier&horizon=180", "/courriers?horizon=180"), ("/?etape=creer", "/abonnements"),
+                            ("/abonnements?dossier=MOULIN", "/dossiers/MOULIN/abonnements"), ("/etats?dossier=MOULIN", "/dossiers/MOULIN/etats"),
+                            ("/reindexations?dossier=MOULIN", "/dossiers/MOULIN/revisions"), ("/reindexations?etape=indice", "/?action=attente")):
         r = c.get(ancienne, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == cible, ancienne
-    for url in ("/courriers", "/controle", "/etats", "/etats?dossier=MOULIN"):
+    for url in ("/courriers", "/abonnements", "/controle", "/etats"):
         assert c.get(url).status_code == 200, url
-    assert 'href="/indices"' not in entete                 # les indices sont rangés dans les réglages
+    assert 'href="/indices"' not in entete                 # les indices sont rangés dans le paramétrage
     societe = c.get("/dossiers/MOULIN").text
-    assert '<nav class="onglets">' in societe and "/dossiers/MOULIN/clients" in societe and "Loyers facturés" not in societe
-    assert "Sans bail</span>" in societe and "Nouveau bail" in societe and "Situation des loyers à ce jour" in societe
+    onglets = societe.split('<nav class="onglets">')[1].split("</nav>")[0]
+    assert [onglets.index(f">{x}<") for x in ("Baux", "Révisions", "Abonnements", "Journal", "États", "Paramétrage")] == sorted(
+        onglets.index(f">{x}<") for x in ("Baux", "Révisions", "Abonnements", "Journal", "États", "Paramétrage"))
+    assert "/dossiers/MOULIN/clients" in societe and "Loyers facturés" not in societe
+    assert "Sans bail</span>" in societe and "Nouveau bail" in societe
+    assert "Situation des loyers à date" in c.get("/dossiers/MOULIN/etats").text
     assert "Connexion Pennylane" not in societe                                # société fictive : pas de connexion
     clients = c.get("/dossiers/MOULIN/clients").text
     assert "Rattacher chaque bail à son client Pennylane" in clients and "Parking Dupré" in clients
     assert "pré-rempli d'après son abonnement" in clients.replace("&#39;", "'")
     reglages = c.get("/reglages").text
     assert "Importer sociétés et baux" in reglages and 'href="/indices"' in reglages and "SCI du Parc" in reglages
-    assert c.get("/indices").status_code == 200 and "Réglages</a> / Indices" in c.get("/indices").text
+    assert c.get("/indices").status_code == 200 and "Paramétrage</a> / Indices" in c.get("/indices").text
     # fiche du bail : ce qu'il y a à faire d'abord, le client par son nom
     cible = next(e for e in c.get("/api/ecarts?gravite=bloquant").json() if e["type"] == "REVISION_NON_REPERCUTEE")
     fiche = c.get(f"/baux/{cible['bail_id']}").text

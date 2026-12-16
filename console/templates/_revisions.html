@@ -1,0 +1,87 @@
+{# Tableau des réindexations : une ligne, une action. Sert à « À faire » (toutes sociétés) et à l'onglet « Révisions » d'une société. #}
+{% macro action(l, retour) %}{% set a = l.action %}{% set b = l.bail %}{% set r = l.r %}
+  {% if a.type == 'valider' %}
+  <details class="agir"><summary>Valider</summary>
+    <form method="post" action="/baux/{{ b.id }}/validation" class="volet">
+      <input type="hidden" name="date_revision" value="{{ l.date.isoformat() }}"><input type="hidden" name="retour" value="{{ retour }}">
+      <div class="petit"><span class="fort">{{ b.code }} {{ b.locataire }}</span> · révision du {{ l.date | date_fr }}{% if r and r.apres is not none and r.avant is not none %}<br>{{ r.avant | eur2 }} → {{ r.apres | eur2 }} par an{% endif %}</div>
+      <label>Décision du bailleur
+        <select name="decision">{% for x in (DECISIONS if b.calcule else DECISIONS[:1]) %}<option{{ ' selected' if r and r.decision == x }}>{{ x }}</option>{% endfor %}</select></label>
+      <label>Validée le<input type="date" name="valide_le" value="{{ aujourdhui.isoformat() }}" max="{{ aujourdhui.isoformat() }}" required></label>
+      <label>Commentaire : par qui, par quel canal<input type="text" name="commentaire" required maxlength="300" placeholder="Vu avec le gérant par téléphone ; OK par mail du…"></label>
+      <button type="submit" class="principal">Valider</button>
+      <div class="discret petit">Votre nom est enregistré avec la validation. Rien ne part vers Pennylane.{% if not b.calcule %} Bail aux valeurs importées : seul « Appliquer » est proposé.{% endif %}</div>
+    </form>
+  </details>
+  {% elif a.type == 'courrier' %}
+  <details class="agir"><summary>Courrier</summary>
+    <form method="post" action="/courriers" class="volet">
+      <input type="hidden" name="revision" value="{{ b.id }}:{{ r.numero }}"><input type="hidden" name="retour" value="{{ retour }}">
+      <div class="petit"><span class="fort">{{ b.code }} {{ b.locataire }}</span> · révision du {{ l.date | date_fr }}</div>
+      <a class="bouton" href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf" target="_blank" rel="noopener">1. Ouvrir le courrier (PDF)</a>
+      <label>2. Une fois envoyé, dater l'envoi<input type="date" name="envoye_le" value="{{ aujourdhui.isoformat() }}" required></label>
+      <button type="submit" class="principal">Dater comme envoyé</button>
+      <div class="discret petit">La console édite le courrier ; elle ne l'envoie pas.</div>
+    </form>
+  </details>
+  {% elif a.lien %}<a class="bouton{{ ' principal' if a.type == 'creer' }}" href="{{ a.lien }}">{{ a.libelle }}</a>{% if a.texte %}<span class="pourquoi">{{ a.texte }}</span>{% endif %}
+  {% elif a.type == 'terminee' and a.texte %}<span class="pastille ok">{{ a.texte }}</span>
+  {% else %}<span class="pourquoi">{{ a.texte or '—' }}</span>{% endif %}
+{% endmacro %}
+
+{% macro avancement(l) %}{% set r = l.r %}{% set b = l.bail %}
+  {% if l.validation == 'validee' %}<div><span class="pastille ok">{{ 'Gel validé' if l.indice == 'gel' else 'Validée' }}</span>{% if l.valide and l.valide.valide_le %} <span class="discret">le {{ l.valide.valide_le | date_fr }}, {{ l.valide.valide_par or 'auteur inconnu' }}</span>{% elif l.valide and l.valide.repute %} <span class="discret" title="Révision antérieure à la mise en service de la validation">réputée validée</span>{% endif %}</div>
+  {% elif l.validation == 'a_valider' %}<div><span class="pastille a_traiter">En attente de validation bailleur</span></div>{% endif %}
+  {% if l.courrier == 'envoye' %}<div class="discret">Courrier envoyé le {{ r.courrier_le | date_fr }}</div>
+  {% elif l.courrier == 'a_envoyer' %}<div>Courrier à envoyer</div>
+  {% elif l.courrier == 'non_date' %}<div class="discret">Courrier : envoi non daté · <a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf">PDF</a></div>
+  {% elif l.courrier == 'apres_validation' %}<div class="discret">Courrier après validation · <a href="/baux/{{ b.id }}/revisions/{{ r.numero }}/courrier.pdf" title="Projet à montrer au bailleur">projet</a></div>
+  {% elif l.courrier == 'sans' and l.date and l.indice in ('publie', 'gel') %}<div class="discret" title="Bail aux valeurs importées : la console n'édite pas son courrier.">Courrier hors console</div>{% endif %}
+  {% if l.abonnement == 'cree' %}<div class="discret">Abonnement créé{% if l.sit.suivant %} : n° {{ l.sit.suivant.id }}, au {{ l.sit.suivant.debut | date_fr }}{% endif %}</div>
+  {% elif l.abonnement == 'pret' %}<div>Abonnement à créer : {{ l.ab.montant | eur2 }} par échéance</div>
+  {% elif l.abonnement == 'a_valider' %}<div class="discret">Abonnement après validation</div>
+  {% elif l.abonnement == 'bloque' %}<div class="negatif">Abonnement bloqué</div>{% for k in l.ab.bloquants[:1] %}<div class="discret">{{ k.detail or k.libelle }}</div>{% endfor %}
+  {% elif l.abonnement == 'borner' %}<div class="negatif">Abonnement en cours à borner</div>
+  {% elif l.abonnement == 'plus_tard' %}<div class="discret">Abonnement pas encore proposé{% if l.sit.courant and l.sit.courant.fin %} : en cours jusqu'au {{ l.sit.courant.fin | date_fr }}{% endif %}</div>{% endif %}
+  {% if l.rappel == 'facture' %}<div class="discret">Rappel facturé</div>
+  {% elif l.rappel == 'pret' %}<div>Rappel à facturer : {{ l.ra.montant | eur2 }}</div>
+  {% elif l.rappel == 'a_valider' %}<div class="discret">Rappel après validation</div>
+  {% elif l.rappel == 'bloque' %}<div class="negatif">Rappel bloqué</div>{% endif %}
+{% endmacro %}
+
+{% macro tableau(lignes, retour, avec_societe=True) %}
+<div class="defile"><table>
+  <thead><tr><th>Date d'effet</th><th>{{ 'Société et locataire' if avec_societe else 'Locataire' }}</th><th>Indice</th><th class="num">Loyer actuel</th><th class="num">Loyer révisé</th><th>Avancement</th><th class="num">Action</th></tr></thead>
+  <tbody>
+  {% for l in lignes %}{% set b = l.bail %}{% set r = l.r %}
+  <tr>
+    <td>{% if l.date %}<span class="fort">{{ l.date | date_fr }}</span><div class="petit {{ 'negatif' if l.jours < 0 else 'discret' }}">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div>
+      {% else %}<span class="fort">Renouvellement</span><div class="petit discret">sans réindexation</div>{% endif %}</td>
+    <td>{% if avec_societe %}<a class="fort" href="/dossiers/{{ l.dossier.code }}">{{ l.dossier.nom }}</a><div class="petit"><a href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}</div>
+      {% else %}<a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}{% endif %}</td>
+    <td class="petit">{% if l.indice == 'publie' %}<span class="pastille ok">Publié</span>{% elif l.indice == 'gel' %}<span class="pastille info">Gel décidé</span>{% elif l.indice == 'retard' %}<span class="pastille bloquant">En attente, date passée</span>{% elif l.indice == 'attendu' %}<span class="pastille neutre">En attente</span>{% else %}<span class="discret">—</span>{% endif %}
+      {% if r %}<div class="discret">{{ r.indice | replace('-', ' ') }}</div>{% endif %}</td>
+    <td class="num">{% if r and r.avant is not none %}{{ r.avant | eur2 }}
+      {% elif l.passee and l.sit.courant %}<span title="D'après l'abonnement en cours dans Pennylane, provision sur charges déduite">{{ (l.sit.facture_annuel - (b.charges_annuelles or 0)) | eur2 }}</span><div class="discret petit">facturé</div>
+      {% else %}{{ b.loyer_attendu_annuel | eur2 }}{% endif %}</td>
+    <td class="num">{% if r and l.indice == 'gel' %}<span class="fort">{{ r.avant | eur2 }}</span><div class="discret petit">inchangé</div>
+      {% elif r and r.apres is not none and l.indice == 'publie' %}<span class="fort">{{ r.apres | eur2 }}</span>{% if r.variation is not none %}<div class="discret petit">{{ '%+.2f' | format(r.variation * 100) | replace('.', ',') }} %</div>{% endif %}
+        {% if r.depot %}<div class="petit {{ 'negatif' if r.depot.ecart > 0 else 'discret' }}" title="Dépôt de garantie porté à {{ r.depot.apres | eur2 }}">dépôt {{ '+' if r.depot.ecart > 0 else '−' }}{{ r.depot.ecart | abs | eur2 }}</div>{% endif %}
+      {% elif r %}<span class="discret">à la publication</span>{% else %}<span class="discret">inchangé</span>{% endif %}</td>
+    <td class="petit">{{ avancement(l) }}</td>
+    <td class="action">{{ action(l, retour) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{% macro filtres(compte, action, lien, ACTIONS) %}
+<div class="tuiles accueil" style="grid-template-columns: repeat(5, 1fr)">
+  <a class="tuile {{ 'attention' if compte.valider else 'bon' }}{{ ' choisie' if action == 'valider' }}" href="{{ lien(action='' if action == 'valider' else 'valider') }}"><div class="libelle">1 · À valider</div><div class="valeur">{{ compte.valider }}</div><div class="note">indice publié, en attente de validation du bailleur</div></a>
+  <a class="tuile {{ 'attention' if compte.courrier else 'bon' }}{{ ' choisie' if action == 'courrier' }}" href="{{ lien(action='' if action == 'courrier' else 'courrier') }}"><div class="libelle">2 · Courriers à envoyer</div><div class="valeur">{{ compte.courrier }}</div><div class="note">révision validée, locataire pas encore prévenu</div></a>
+  <a class="tuile {{ 'attention' if compte.creer else 'bon' }}{{ ' choisie' if action == 'creer' }}" href="{{ lien(action='' if action == 'creer' else 'creer') }}"><div class="libelle">3 · À créer dans Pennylane</div><div class="valeur">{{ compte.creer }}</div><div class="note">abonnement au nouveau loyer, rappel de loyer</div></a>
+  <a class="tuile {{ 'alerte' if compte.bloque else 'bon' }}{{ ' choisie' if action == 'bloque' }}" href="{{ lien(action='' if action == 'bloque' else 'bloque') }}"><div class="libelle">Bloquées</div><div class="valeur">{{ compte.bloque }}</div><div class="note">une correction est nécessaire avant de créer</div></a>
+  <a class="tuile{{ ' choisie' if action == 'attente' }}" href="{{ lien(action='' if action == 'attente' else 'attente') }}"><div class="libelle">Indice attendu</div><div class="valeur">{{ compte.attente }}</div><div class="note">rien à faire avant la publication</div></a>
+</div>
+{% endmacro %}

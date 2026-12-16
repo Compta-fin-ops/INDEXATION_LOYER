@@ -90,6 +90,14 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     ENV = db.environnement(cx)                           # production | test, inscrit dans la base
     TEMOIN = TEMOIN_BASE + ("_test" if ENV == "test" else "")    # deux consoles sur le même poste : deux sessions distinctes
 
+    if cx.execute("SELECT 1 FROM reglages WHERE cle='validation_depuis'").fetchone() is None:
+        # la validation du bailleur est exigée pour les révisions prenant effet à partir de ce jour : les précédentes
+        # sont réputées validées, sinon toute la facturation déjà en place serait bloquée d'un coup
+        cx.execute("INSERT INTO reglages (cle, valeur) VALUES ('validation_depuis', ?)", (jour().isoformat(),))
+        cx.commit()
+    VALIDATION_DEPUIS = date.fromisoformat(cx.execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()["valeur"])
+    CONTROLE_VALIDATION = "Révision validée par le bailleur"
+
     verrous: dict = {}
 
     def role_requis(methode: str, chemin: str) -> str:
@@ -239,7 +247,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return {"request": request, "version": __version__, "aujourdhui": jour(), "TYPES": TYPES,
                 "utilisateur": getattr(request.state, "utilisateur", None), "ROLES": comptes.LIBELLES_ROLE,
                 "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "MODES_FINALISATION": ecriture.MODES_FINALISATION, "EFFET_MODE": ecriture.EFFET_MODE,
-                "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule,
+                "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule, "DECISIONS_APPLIQUER": DECISIONS[0],
                 "CONDITIONS": rp.LIBELLE_CONDITIONS, "PAIEMENTS": rp.LIBELLE_PAIEMENT,
                 "environnement": ENV, "collectes": collectes(), **kw}
 
@@ -410,6 +418,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                            "courrier_le": d.get("courrier_le"), "commentaire": d.get("commentaire") or "",
                                            "valeur": l.indice_reference, "precedent": l.trimestre_precedent_effectif,
                                            "valeur_precedente": l.indice_precedent, "decision_saisie": bool(d),
+                                           "cle": l.echeance.numero, "decision": l.decision,
+                                           "valide": validation(b, l.echeance.date_revision, l.echeance.numero),
                                            "depot": None if est_gel(l.decision) else garantie.pour_revision(
                                                b, l.loyer_precedent, l.loyer_retenu, l.echeance.date_revision)})
                 elif b.get("date_prochaine_revision"):            # bail aux valeurs importées : pas de détail de calcul
@@ -417,7 +427,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                        "publie": b.get("loyer_prochain_annuel") is not None, "gel": False,
                                        "avant": b.get("loyer_attendu_annuel"), "apres": b.get("loyer_prochain_annuel"),
                                        "variation": None, "courrier_le": None, "commentaire": "", "valeur": None,
-                                       "precedent": "", "valeur_precedente": None, "decision_saisie": False, "depot": None})
+                                       "precedent": "", "valeur_precedente": None, "decision_saisie": False, "depot": None,
+                                       "cle": -rp._d(b["date_prochaine_revision"]).toordinal(), "decision": DECISIONS[0],
+                                       "valide": validation(b, rp._d(b["date_prochaine_revision"]))})
                 for c in candidates:
                     jours = (c["date"] - jour()).days
                     if jours > horizon:
@@ -504,6 +516,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     "indice": f"{b['indice']} {l.echeance.trimestre_reference.replace('-', ' ')}", "publie": l.indice_reference is not None,
                     "gel": est_gel(l.decision), "avant": l.loyer_precedent, "apres": l.loyer_retenu, "variation": l.variation_pct,
                     "courrier_le": d.get("courrier_le"), "courrier": l.loyer_precedent is not None and l.statut != calcul.STATUT_A_VENIR,
+                    "cle": l.echeance.numero, "decision": l.decision, "valide": validation(b, l.echeance.date_revision, l.echeance.numero),
                     "abonnement_pret": suivant is not None and suivant >= l.echeance.date_revision}
 
         def reindexation_importee(sit) -> dict | None:
@@ -522,6 +535,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     "gel": (b.get("statut_revision") or "").startswith("❄") and passee,
                     "avant": None, "apres": b.get("loyer_attendu_annuel") if passee else b.get("loyer_prochain_annuel"),
                     "variation": None, "courrier_le": None, "courrier": False,
+                    "cle": -d.toordinal(), "decision": DECISIONS[0], "valide": validation(b, d),
                     "abonnement_pret": sit.suivant is not None}
 
         societes = []
@@ -985,6 +999,39 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         bail_m, lignes = referentiel.reviser(b, table_indices(), {n: d["decision"] for n, d in dec.items()}, jour())
         return bail_m, lignes, dec
 
+    def cle_revision(b: dict, d: date) -> int | None:
+        """Repère de la révision du `d` dans la table des décisions : son numéro pour un bail calculé par la console ;
+        pour un bail aux valeurs importées, que la console ne numérote pas, un repère négatif tiré de la date."""
+        if b.get("calcule") and b.get("date_effet"):
+            l = next((x for x in revisions(b)[1] if x.echeance.date_revision == d), None)
+            return l.echeance.numero if l else None
+        return -d.toordinal()
+
+    def validation(b: dict, d: date | None, cle: int | None = None) -> dict | None:
+        """Validation de la révision du `d` par le bailleur : {decision, commentaire, valide_le, valide_par, repute},
+        ou None si elle reste à valider. Une révision antérieure à la mise en service de la validation est réputée validée."""
+        if d is None:
+            return None
+        cle = cle_revision(b, d) if cle is None else cle
+        r = cx.execute("SELECT * FROM decisions WHERE bail_id=? AND numero=? AND valide_le IS NOT NULL", (b["id"], cle)).fetchone() if cle is not None else None
+        if r:
+            return {**dict(r), "repute": False}
+        if d < VALIDATION_DEPUIS:
+            return {"decision": None, "commentaire": "", "valide_le": None, "valide_par": "", "repute": True}
+        return None
+
+    def controle_validation(b: dict, d: date | None) -> list:
+        """Contrôle bloquant ajouté aux créations qui répercutent une révision : elle doit être validée par le bailleur."""
+        if d is None or cle_revision(b, d) is None:
+            return []
+        v = validation(b, d)
+        if v and v["repute"]:
+            return []
+        return [ecriture.Controle(CONTROLE_VALIDATION, v is not None,
+                                  f"{v['decision']}, validée le {_date_fr(v['valide_le'])}, saisie par {v['valide_par'] or 'inconnu'}." if v else
+                                  f"La révision du {_date_fr(d)} n'est pas encore validée par le bailleur : la valider d'abord, "
+                                  "depuis « À faire » ou l'onglet « Révisions » de la société.")]
+
     def page_bail_form(request: Request, dossier: dict, b: dict, erreurs: list[str], bail_id: int | None, statut: int = 200,
                        avertissement: str | None = None):
         clients = depot.clients_du_dossier(cx, dossier["code"])
@@ -1101,7 +1148,19 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 cycle.append(etape("Réindexation", "bloquant" if r["jours"] < 0 else "neutre", "En retard" if r["jours"] < 0 else "Indice attendu",
                                    f"{quand} : indice pas encore publié." + (" La date est passée : l'ancien loyer reste facturé, un rappel "
                                                                               "sera dû." if r["jours"] < 0 else ""),
-                                   "/reindexations?etape=indice", "Voir les indices attendus"))
+                                   "/?action=attente", "Voir les indices attendus"))
+            v, a_valider = r.get("valide"), False
+            if not (r["publie"] or r["gel"]):
+                cycle.append(etape("Validation du bailleur", "neutre", "Après l'indice", "Le bailleur valide une fois le loyer révisé connu."))
+            elif v and v.get("valide_le"):
+                cycle.append(etape("Validation du bailleur", "ok", "Validée", f"{v['decision']}, le {_date_fr(v['valide_le'])}, saisie par "
+                                   f"{v['valide_par'] or 'auteur inconnu'}." + (f" {v['commentaire']}" if v.get("commentaire") else "")))
+            elif v:
+                cycle.append(etape("Validation du bailleur", "neutre", "Réputée validée", "Révision antérieure à la mise en service de la validation."))
+            else:
+                a_valider = True
+                cycle.append(etape("Validation du bailleur", "a_traiter", "En attente", "Appliquer la réindexation, ou la geler avec ou sans rattrapage.",
+                                   f"/dossiers/{b['dossier']}/revisions?action=valider", "Valider"))
             if r.get("courrier_le"):
                 cycle.append(etape("Courrier au locataire", "ok", "Envoyé", f"Le {_date_fr(r['courrier_le'])}."))
             elif r["numero"] is None:
@@ -1109,13 +1168,16 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                    "Bail aux valeurs importées : la console n'édite pas son courrier."))
             elif not (r["publie"] or r["gel"]):
                 cycle.append(etape("Courrier au locataire", "neutre", "Après l'indice", "Le courrier s'édite dès la publication de l'indice."))
+            elif a_valider:
+                cycle.append(etape("Courrier au locataire", "neutre", "Après validation", "Le courrier part une fois la révision validée par le bailleur."))
             else:
                 cycle.append(etape("Courrier au locataire", "a_traiter", "À envoyer",
                                    "Éditer le courrier, l'envoyer, puis dater son envoi sur la page des courriers.",
-                                   f"/courriers?dossier={b['dossier']}&horizon=365", "Aller aux courriers"))
+                                   f"/dossiers/{b['dossier']}/revisions?action=courrier", "Courrier"))
         cands = [c for c in candidats([{**a, "situations": [s]}])]
         st = statut_abonnement(s, r, next((c for c in cands if c["nature"] == "abonnement"), None))
         libelles = {"pret": ("a_traiter", "Prêt à créer"), "bloque": ("bloquant", "Bloqué"), "client": ("bloquant", "Client à rattacher"),
+                    "a_valider": ("neutre", "Après validation"),
                     "borner": ("a_traiter", "À borner"), "cree": ("ok", "Créé"), "attente": ("neutre", "Après l'indice"),
                     "plus_tard": ("neutre", "Pas encore proposé"), "a_jour": ("ok", "À jour")}
         texte = st["texte"]
@@ -1124,7 +1186,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         cycle.append(etape("Abonnement suivant", *libelles[st["etat"]], texte, st["lien"] if st["etat"] != "client" else None, st["bouton"]))
         rappel = next((c for c in cands if c["nature"] == "facture"), None)
         if rappel:
-            cycle.append(etape("Rappel de loyer", "a_traiter" if rappel["pret"] else "bloquant", "À facturer" if rappel["pret"] else "Bloqué",
+            cycle.append(etape("Rappel de loyer", "a_traiter" if rappel["pret"] else "neutre" if rappel["a_valider"] else "bloquant",
+                               "À facturer" if rappel["pret"] else "Après validation" if rappel["a_valider"] else "Bloqué",
                                f"{_eur(rappel['montant'], 2)} HT, {rappel['periode']}.", f"/baux/{b['id']}/rappel",
                                "Ouvrir la facture de rappel"))
         elif s.rappel_facture is not None:
@@ -1166,7 +1229,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return gabarits.TemplateResponse(request, "bail.html", contexte(
             request, page="baux", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
             alerte_indice=alerte_indice, message=message, erreur=erreur, mention=rp.mention_speciale(s.bail, jour()),
-            cycle=cycle, client=ligne["client"], r=r, depot=garantie.situation(s.bail), REAJUSTEMENTS=garantie.REAJUSTEMENTS,
+            cycle=cycle, client=ligne["client"], r=r, VALIDATION_DEPUIS=VALIDATION_DEPUIS, depot=garantie.situation(s.bail), REAJUSTEMENTS=garantie.REAJUSTEMENTS,
             obstacles=obstacles_suppression(b),
             pieces=pieces.du_bail(cx, bail_id), NATURES=referentiel.NATURES_PIECE,
             historique=[dict(r) for r in cx.execute(
@@ -1251,11 +1314,48 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         champs = await formulaire(request)
         erreurs: list[str] = []
         courrier_le = referentiel._date(champs.get("courrier_le", ""), "date_effet", erreurs)
-        decision = champs.get("decision", DECISIONS[0])
+        avant = referentiel.decisions_du_bail(cx, bail_id).get(numero, {})
+        if "decision" not in champs:                     # seule la date d'envoi du courrier est posée : décision et validation restent
+            if not b["calcule"] or erreurs:
+                return retour_bail(bail_id, erreur="Date du courrier illisible.")
+            referentiel.enregistrer_decision(cx, b, numero, avant.get("decision") or DECISIONS[0], avant.get("commentaire") or "", courrier_le)
+            return retour_bail(bail_id, message=f"Révision n° {numero} : date du courrier enregistrée.")
+        decision = champs["decision"]
         if not b["calcule"] or decision not in DECISIONS or erreurs:
             return retour_bail(bail_id, erreur="Décision refusée : valeur ou date illisible.")
-        referentiel.enregistrer_decision(cx, b, numero, decision, champs.get("commentaire", "").strip(), courrier_le)
+        # matérialiser la décision, c'est la valider : à la date du jour, par l'utilisateur connecté
+        referentiel.enregistrer_decision(cx, b, numero, decision, champs.get("commentaire", "").strip(), courrier_le, jour().isoformat())
         return retour_bail(bail_id, message=f"Révision n° {numero} : décision enregistrée.")
+
+    @app.post("/baux/{bail_id}/validation")
+    async def revision_valider(request: Request, bail_id: int):
+        """Validation du bailleur sur une révision : appliquer la réindexation, ou la geler, avec ou sans rattrapage.
+        Date de validation et commentaire obligatoires ; l'utilisateur connecté est enregistré. Rien ne part vers Pennylane."""
+        b = bail_actif(bail_id)
+        champs = await formulaire(request)
+        retour = champs.get("retour", "")
+        retour = retour if retour.startswith("/") and not retour.startswith("//") and "\\" not in retour else f"/baux/{bail_id}"
+        revenir = lambda **kw: RedirectResponse(retour + ("&" if "?" in retour else "?") + urllib.parse.urlencode(kw), status_code=303)
+        erreurs: list[str] = []
+        d = referentiel._date(champs.get("date_revision", ""), "date_effet", erreurs)
+        valide_le = referentiel._date(champs.get("valide_le", ""), "date_effet", erreurs)
+        decision, commentaire = champs.get("decision", DECISIONS[0]), champs.get("commentaire", "").strip()
+        if erreurs or not d or not valide_le or decision not in DECISIONS:
+            return revenir(erreur="Validation refusée : décision ou date illisible.")
+        if valide_le > jour().isoformat():
+            return revenir(erreur="Validation refusée : la date de validation ne peut pas être dans le futur.")
+        if not commentaire:
+            return revenir(erreur="Validation refusée : le commentaire est obligatoire (par qui, par quel canal le bailleur a validé).")
+        calcule = bool(b.get("calcule") and b.get("date_effet"))
+        if not calcule and decision != DECISIONS[0]:
+            return revenir(erreur="Ce bail porte des valeurs importées, que la console ne recalcule pas : un gel s'y saisit après avoir "
+                                  "complété les paramètres du bail.")
+        cle = cle_revision(b, rp._d(d))
+        if cle is None:
+            return revenir(erreur=f"Aucune révision au {_date_fr(d)} pour ce bail.")
+        avant = referentiel.decisions_du_bail(cx, bail_id).get(cle, {})
+        referentiel.enregistrer_decision(cx, b, cle, decision, commentaire, avant.get("courrier_le"), valide_le)
+        return revenir(message=f"{b['code']} {b.get('locataire') or ''} : révision du {_date_fr(d)} validée ({decision.lower()}).")
 
     @app.post("/baux/{bail_id}/depot")
     async def depot_constater(request: Request, bail_id: int):
@@ -1321,7 +1421,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     def courriers_a_editer(horizon: int, dossier: str = "") -> list[dict]:
         """Révisions « à préparer » dont le courrier n'est pas encore daté comme envoyé."""
         return [l for l in pilotage(analyses(dossier or None), horizon)
-                if l["etat"] == "a_faire" and not l["courrier_le"] and l["numero"] is not None]
+                if l["etat"] == "a_faire" and not l["courrier_le"] and l["numero"] is not None and l["valide"]]
 
     @app.get("/courriers/lot.zip")
     def courriers_lot_zip(horizon: int = 90, dossier: str = ""):
@@ -1345,6 +1445,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         erreurs: list[str] = []
         envoye_le = referentiel._date(str(form.get("envoye_le") or ""), "date_effet", erreurs)
         retour = "/courriers?" + urllib.parse.urlencode({"horizon": form.get("horizon") or 90, "dossier": form.get("dossier") or ""})
+        voulu = str(form.get("retour") or "")
+        if voulu.startswith("/") and not voulu.startswith("//") and "\\" not in voulu:
+            retour = voulu + ("" if "?" in voulu else "?")
         if erreurs or not envoye_le:
             return RedirectResponse(retour + "&" + urllib.parse.urlencode({"message": "Date d'envoi illisible : rien n'a été modifié."}), status_code=303)
         n = 0
@@ -1585,6 +1688,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         prop["corps"] = ecriture.imposer_mode(prop["corps"], a["dossier"], prop["destinataires"])
         controles = ecriture.controler(sit, prop, a["dossier"], ecriture.journal(cx, a["dossier"]["code"]), jour(),
                                       sans_appel(a["dossier"]["code"]))
+        # la révision dont cet abonnement facture le loyer : celle de la période proposée, sinon la dernière appliquée
+        revision = rp._d(prop.get("date_revision")) or rp._d(sit.bail.get("date_derniere_revision"))
+        controles += controle_validation(sit.bail, revision)
         return a, sit, prop, controles
 
     def preparer_rappel(bail_id: int, interroger: bool = True):
@@ -1609,6 +1715,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         elif prop and not simule:
             existe = sit.rappel_facture is not None
         controles = ecriture.controler_rappel(sit, prop, a["dossier"], ecriture.journal(cx, code), simule, existe)
+        if prop:
+            controles += controle_validation(sit.bail, rp._d(prop.get("date_revision")))
         return a, sit, prop, controles, simule
 
     def executer(bail_id: int, nature: str, empreinte: str, confirmation: str | None = None, relire: bool = True,
@@ -1767,7 +1875,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                              f"révision du {_date_fr(prop['date_revision'])}, {prop['echeances']} échéance(s)"))
                 for nature, prop, controles, montant, periode in propositions:
                     bloquants = [c for c in controles if c.bloquant and not c.ok]
-                    lignes.append({"cle": f"{sit.bail['id']}:{nature}:{ecriture.empreinte(prop['corps'])}", "nature": nature,
+                    lignes.append({"a_valider": bool(bloquants) and all(c.libelle == CONTROLE_VALIDATION for c in bloquants),
+                                   "cle": f"{sit.bail['id']}:{nature}:{ecriture.empreinte(prop['corps'])}", "nature": nature,
                                    "dossier": a["dossier"], "bail": sit.bail, "montant": montant, "periode": periode,
                                    "pret": not bloquants, "bloquants": bloquants, "simule": sans_appel(code),
                                    "revision": prop.get("date_revision"), "debut": prop.get("debut"),
@@ -1776,7 +1885,34 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return lignes
 
     # ------------------------------------------- réindexations : la chaîne, étape par étape
-    ETAPES = {"indice": "Indice attendu", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "faite": "Terminées"}
+    ETAPES = {"indice": "Indice attendu", "valider": "À valider par le bailleur", "courrier": "Courriers à envoyer",
+              "creer": "À créer dans Pennylane", "faite": "Terminées"}
+
+    def action_de(l: dict) -> dict:
+        """La seule action proposée sur une réindexation, dans l'ordre du parcours : rattacher le client, attendre
+        l'indice, valider, envoyer le courrier, créer l'abonnement, facturer le rappel, lever un blocage."""
+        b, r, ab, ra = l["bail"], l["r"], l["ab"], l["ra"]
+        aller = lambda type_, libelle, lien, texte="": {"type": type_, "libelle": libelle, "lien": lien, "texte": texte}
+        if b.get("customer_id") is None:
+            return aller("client", "Rattacher le client", f"/dossiers/{b['dossier']}/clients", "Bail sans client Pennylane")
+        if l["indice"] in ("attendu", "retard"):
+            return aller("attente", "", None, f"Attendre l'indice {r['indice'].replace('-', ' ')}"
+                         + (" : date passée, un rappel sera dû" if l["indice"] == "retard" else ""))
+        if l["validation"] == "a_valider":
+            return aller("valider", "Valider", None)
+        if l["courrier"] == "a_envoyer":
+            return aller("courrier", "Courrier", None)
+        if ab and ab["pret"]:
+            return aller("creer", "Créer l'abonnement au nouveau loyer" if r else "Créer l'abonnement", f"/baux/{b['id']}/abonnement")
+        if ra and ra["pret"]:
+            return aller("creer", "Facturer le rappel", f"/baux/{b['id']}/rappel")
+        if l["abonnement"] == "borner":
+            return aller("bloque", "Voir le bail", f"/baux/{b['id']}", "Abonnement en cours à borner dans Pennylane, puis actualiser")
+        if ab or ra:
+            return aller("bloque", "Voir le blocage", f"/baux/{b['id']}/{'abonnement' if ab else 'rappel'}", "Création bloquée")
+        if l["abonnement"] == "plus_tard":
+            return aller("plus_tard", "Préparer dès maintenant", f"/baux/{b['id']}/abonnement", "Abonnement suivant pas encore proposé")
+        return aller("terminee", "", None, "Terminée" if l["abonnement"] in ("cree", "sans") else "")
 
     def chaine(horizon: int = 90, dossier: str = "", an: list[dict] | None = None) -> list[dict]:
         """Une ligne par réindexation, toutes sociétés : où elle en est, de l'indice à l'abonnement Pennylane.
@@ -1792,14 +1928,15 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             """Ce que la console sait de la révision du `d` : détail du calcul si le bail est calculé, valeurs importées sinon."""
             b = sit.bail
             r = {"date": d, "numero": None, "indice": b.get("indice") or "", "publie": True, "gel": False,
-                 "avant": b.get("loyer_precedent_annuel"), "apres": b.get("loyer_attendu_annuel"), "variation": None, "courrier_le": None}
+                 "avant": b.get("loyer_precedent_annuel"), "apres": b.get("loyer_attendu_annuel"), "variation": None, "courrier_le": None,
+                 "cle": cle_revision(b, d), "decision": DECISIONS[0], "valide": validation(b, d)}
             if b.get("calcule") and b.get("date_effet"):
                 _, revs, dec = revisions(b)
                 l = next((x for x in revs if x.echeance.date_revision == d), None)
                 if l is not None:
                     r.update(numero=l.echeance.numero, indice=f"{b['indice']} {l.echeance.trimestre_reference}",
                              publie=l.indice_reference is not None, gel=est_gel(l.decision), avant=l.loyer_precedent,
-                             apres=l.loyer_retenu, variation=l.variation_pct,
+                             apres=l.loyer_retenu, variation=l.variation_pct, decision=l.decision,
                              courrier_le=dec.get(l.echeance.numero, {}).get("courrier_le"))
             return r
 
@@ -1809,12 +1946,16 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             jours = (d - jour()).days if d else None
             indice = "sans" if r is None else "gel" if r["gel"] else "publie" if r["publie"] else "retard" if jours < 0 else "attendu"
             en_attente = indice in ("attendu", "retard")
+            valide = r.get("valide") if r else None
+            validation_ = "sans" if r is None else "attente" if en_attente else "validee" if valide else "a_valider"
             if r is None or r["numero"] is None:
                 courrier = "sans"
             elif r["courrier_le"]:
                 courrier = "envoye"
             elif en_attente:
                 courrier = "attente"
+            elif validation_ == "a_valider":
+                courrier = "apres_validation"            # après validation seulement
             else:                                        # même liste que le ZIP : les révisions à préparer, pas le passé
                 courrier = "a_envoyer" if pilote and pilote["etat"] == "a_faire" else "non_date"
             if pilote is None:
@@ -1828,7 +1969,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             else:
                 abonnement = "borner" if any(e.type == "NON_BORNE" for e in sit.ecarts) else "plus_tard"
             l = {"bail": sit.bail, "dossier": a["dossier"], "sit": sit, "date": d, "jours": jours, "r": r, "indice": indice,
-                 "courrier": courrier, "abonnement": abonnement, "ab": None, "rappel": "sans", "ra": None}
+                 "validation": validation_, "valide": valide, "courrier": courrier, "abonnement": abonnement, "ab": None, "rappel": "sans", "ra": None}
             lignes[(bail_id, d)] = l
             return l
 
@@ -1841,7 +1982,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             if d is None and sit.rappel:                 # révision échue non répercutée : même ligne que son rappel
                 d = rp._d(sit.bail.get("date_derniere_revision"))
             l = lignes.get((bail_id, d)) or poser(bail_id, revision_du(sit, d) if d else None)
-            etat = "pret" if c["pret"] else "bloque"
+            etat = "pret" if c["pret"] else "a_valider" if c["a_valider"] else "bloque"
             if c["nature"] == "facture":
                 l["rappel"], l["ra"] = etat, c
             elif l["indice"] in ("attendu", "retard"):
@@ -1852,11 +1993,17 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             sit = l["sit"]
             if l["rappel"] == "sans" and sit.rappel_facture is not None and l["date"] == rp._d(sit.bail.get("date_derniere_revision")):
                 l["rappel"] = "facture"
-            l["etapes"] = {e for e, vrai in (("indice", l["indice"] in ("attendu", "retard")), ("courrier", l["courrier"] == "a_envoyer"),
+            if l["validation"] == "validee" and "a_valider" in (l["abonnement"], l["rappel"]):
+                l["validation"] = "a_valider"            # création en attente d'une révision qui reste à valider
+            l["etapes"] = {e for e, vrai in (("indice", l["indice"] in ("attendu", "retard")), ("valider", l["validation"] == "a_valider"),
+                                             ("courrier", l["courrier"] == "a_envoyer"),
                                              ("creer", l["abonnement"] in ("pret", "bloque", "borner") or l["rappel"] in ("pret", "bloque"))) if vrai}
             if not l["etapes"] and l["abonnement"] in ("cree", "sans"):
                 l["etapes"] = {"faite"}
             l["creations"] = [c for c in (l["ab"], l["ra"]) if c]
+            l["action"] = action_de(l)
+            # révision déjà échue et chiffrée, qui reste à répercuter dans Pennylane : à part des réindexations à venir
+            l["passee"] = l["date"] is not None and l["jours"] < 0 and l["indice"] not in ("attendu", "retard")
         return sorted(lignes.values(), key=lambda l: (l["date"] or rp._d(l["creations"][0]["debut"][-10:]) or jour(),
                                                       l["dossier"]["nom"], l["bail"]["code"]))
 
@@ -1867,75 +2014,176 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         """Écarts entre le bail et Pennylane : ni les informations, ni les impayés et dépôts, qui relèvent du suivi du locataire."""
         return [e for e in ecarts if e.gravite != "info" and e.type not in SUIVI_LOCATAIRE]
 
-    # ------------------------------------------- réindexations : calendrier, en lecture
-    def page_reindexations(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
-        horizon = min(max(horizon, 30), 730)
-        etape = etape if etape in ETAPES else ""
-        toutes = chaine(horizon, dossier)
-        lignes = [l for l in toutes if not etape or etape in l["etapes"]]
-        creations = [c for l in toutes for c in l["creations"]]
-        params = {k: v for k, v in (("etape", etape), ("dossier", dossier), ("horizon", horizon if horizon != 90 else "")) if v}
+    ACTIONS = {"valider": "À valider", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "bloque": "Bloquées",
+               "attente": "Indice attendu", "terminee": "Terminées"}
 
-        def lien(**changes) -> str:
-            q = {k: v for k, v in {**params, **changes}.items() if v}
-            return "/reindexations" + ("?" + urllib.parse.urlencode(q) if q else "")
+    def filtrer_actions(lignes: list[dict], action: str) -> list[dict]:
+        return [l for l in lignes if not action or l["action"]["type"] == action or (action == "bloque" and l["action"]["type"] == "client")]
 
-        return gabarits.TemplateResponse(request, "reindexations.html", contexte(
-            request, page="reindexations", lignes=lignes, etape=etape, ETAPES=ETAPES, dossier=dossier, horizon=horizon,
-            message=message, lien=lien, compte={e: sum(1 for l in toutes if e in l["etapes"]) for e in ETAPES},
-            retards=sum(1 for l in toutes if l["indice"] == "retard"), nb_total=len(toutes),
-            nb_creations=len(creations), nb_prets=sum(1 for c in creations if c["pret"]), noms=noms_societes()))
+    def compter_actions(lignes: list[dict]) -> dict:
+        return {a: len(filtrer_actions(lignes, a)) for a in ACTIONS}
 
-    @app.get("/reindexations", response_class=HTMLResponse)
-    def reindexations(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
-        if etape in ("courrier", "creer"):               # anciennes étapes de cette page : elles ont chacune leur page
-            q = {k: v for k, v in (("dossier", dossier), ("horizon", horizon if horizon != 90 else ""), ("message", message)) if v}
-            return RedirectResponse(("/courriers" if etape == "courrier" else "/abonnements") + ("?" + urllib.parse.urlencode(q) if q else ""),
-                                    status_code=303)
-        return page_reindexations(request, etape, dossier, horizon, message)
-
-    # ------------------------------------------------------------ à faire : l'accueil
+    # ------------------------------------------------------------ à faire : la vue cabinet
     @app.get("/", response_class=HTMLResponse)
-    def accueil(request: Request, etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
-        """Ce qu'il y a à faire aujourd'hui, toutes sociétés : un compteur par page d'action."""
-        if etape:                                        # anciens liens vers les étapes des réindexations
-            return reindexations(request, etape, dossier, horizon, message)
+    def accueil(request: Request, action: str = "", horizon: int = 90, message: str = "", erreur: str = "", etape: str = ""):
+        """Toutes les réindexations à venir, toutes sociétés, triées par date d'effet : une ligne, une action.
+        Les écarts avec Pennylane y remontent par leur compteur."""
+        if etape:                                        # anciens liens vers les étapes de la page des réindexations
+            return reindexations(etape=etape, horizon=horizon)
+        horizon = min(max(horizon, 30), 730)
+        action = action if action in ACTIONS else ""
         an = analyses()
-        toutes = chaine(90, "", an)
-        creations = [c for l in toutes for c in l["creations"]]
-        ecarts = [e for a in an for e in a["ecarts"]]
-        a_corriger = ecarts_a_corriger(ecarts)
-        prochaines = [l for l in toutes if l["date"] and l["jours"] is not None and l["jours"] >= 0]
+        toutes = chaine(horizon, "", an)
+        a_corriger = ecarts_a_corriger([e for a in an for e in a["ecarts"]])
+        params = {k: v for k, v in (("action", action), ("horizon", horizon if horizon != 90 else "")) if v}
+        lien = lambda **ch: "/" + (lambda q: "?" + urllib.parse.urlencode(q) if q else "")({k: v for k, v in {**params, **ch}.items() if v})
         return gabarits.TemplateResponse(request, "accueil.html", contexte(
-            request, page="accueil", message=message,
-            nb_courriers=sum(1 for l in toutes if l["courrier"] == "a_envoyer"),
-            nb_prets=sum(1 for c in creations if c["pret"]), nb_bloques=sum(1 for c in creations if not c["pret"]),
-            nb_borner=sum(1 for a in an for s in a["situations"] if any(e.type == "NON_BORNE" for e in s.ecarts)),
-            nb_bloquants=sum(1 for e in a_corriger if e.gravite == "bloquant"),
+            request, page="accueil", message=message, erreur=erreur, lignes=filtrer_actions(toutes, action), nb_total=len(toutes),
+            compte=compter_actions(toutes), action=action, ACTIONS=ACTIONS, horizon=horizon, lien=lien, DECISIONS=DECISIONS,
+            retour=lien(), nb_bloquants=sum(1 for e in a_corriger if e.gravite == "bloquant"),
             nb_a_traiter=sum(1 for e in a_corriger if e.gravite == "a_traiter"),
             nb_societes_ko=sum(1 for a in an if ecarts_a_corriger(a["ecarts"])), nb_societes=len(an),
-            nb_indices=sum(1 for l in toutes if l["indice"] in ("attendu", "retard")),
-            retards=sum(1 for l in toutes if l["indice"] == "retard"),
-            nb_impayes=sum(1 for e in ecarts if e.type == "IMPAYE"), nb_depots=sum(1 for e in ecarts if e.type == "DEPOT" and e.gravite != "info"),
-            prochaines=prochaines[:8], nb_prochaines=len(prochaines)))
+            nb_prets=sum(1 for l in toutes for c in l["creations"] if c["pret"])))
 
-    # ------------------------------------------------------------ courriers aux locataires
+    @app.get("/reindexations")
+    def reindexations(etape: str = "", dossier: str = "", horizon: int = 90, message: str = ""):
+        """Ancienne page du calendrier : il est maintenant dans « À faire » et dans l'onglet « Révisions » de chaque société."""
+        if etape == "courrier":
+            cible, q = "/courriers", {"dossier": dossier}
+        elif etape == "creer":
+            cible, q = (f"/dossiers/{dossier}/abonnements" if dossier else "/abonnements"), {}
+        elif dossier:
+            cible, q = f"/dossiers/{dossier}/revisions", {}
+        else:
+            cible, q = "/", {"action": {"indice": "attente", "faite": "terminee", "valider": "valider"}.get(etape, "")}
+        q = {k: v for k, v in {**q, "horizon": horizon if horizon != 90 else "", "message": message}.items() if v}
+        return RedirectResponse(cible + ("?" + urllib.parse.urlencode(q) if q else ""), status_code=303)
+
+    # ------------------------------------------------------------ sociétés : la liste, puis la fiche à onglets
+    @app.get("/societes", response_class=HTMLResponse)
+    def page_societes(request: Request):
+        """Une carte par société : ce qui l'attend, et l'accès direct à ses révisions, abonnements, journal et états."""
+        an = analyses()
+        par_code: dict[str, list] = {}
+        for l in chaine(90, "", an):
+            par_code.setdefault(l["dossier"]["code"], []).append(l)
+        cartes = []
+        for a in an:
+            lignes = par_code.get(a["dossier"]["code"], [])
+            ec = ecarts_a_corriger(a["ecarts"])
+            a_venir = [l["date"] for l in lignes if l["date"] and l["date"] >= jour()]
+            cartes.append({"d": a["dossier"], "nb_baux": a["nb_baux"], "compte": compter_actions(lignes),
+                           "prochaine": min(a_venir) if a_venir else None,
+                           "bloquants": sum(1 for e in ec if e.gravite == "bloquant"), "a_traiter": sum(1 for e in ec if e.gravite == "a_traiter"),
+                           "collecte": collectes().get(a["dossier"]["code"])})
+        return gabarits.TemplateResponse(request, "societes.html", contexte(request, page="societes", cartes=cartes))
+
+    def societe_ou_404(code: str) -> tuple[dict, list[dict]]:
+        """(société, son analyse) pour un onglet de la fiche. Une société archivée se consulte."""
+        an = analyses(code, archives=societe_archivee(code))
+        if not an:
+            raise HTTPException(404, "Dossier inconnu")
+        return an[0]["dossier"], an
+
+    @app.get("/dossiers/{code}/revisions", response_class=HTMLResponse)
+    def societe_revisions(request: Request, code: str, action: str = "", horizon: int = 365, message: str = "", erreur: str = ""):
+        """Onglet « Révisions » : les réindexations de la société, de l'indice à l'abonnement, et l'action de chacune."""
+        d, an = societe_ou_404(code)
+        horizon = min(max(horizon, 30), 730)
+        action = action if action in ACTIONS else ""
+        toutes = [] if d.get("archive") else chaine(horizon, d["code"], an)
+        params = {k: v for k, v in (("action", action), ("horizon", horizon if horizon != 365 else "")) if v}
+        base = f"/dossiers/{d['code']}/revisions"
+        lien = lambda **ch: base + (lambda q: "?" + urllib.parse.urlencode(q) if q else "")({k: v for k, v in {**params, **ch}.items() if v})
+        return gabarits.TemplateResponse(request, "societe_revisions.html", contexte(
+            request, page="societes", d=d, onglet="revisions", lignes=filtrer_actions(toutes, action), nb_total=len(toutes),
+            compte=compter_actions(toutes), action=action, ACTIONS=ACTIONS, horizon=horizon, lien=lien, retour=lien(),
+            DECISIONS=DECISIONS, message=message, erreur=erreur,
+            nb_courriers=sum(1 for l in toutes if l["courrier"] == "a_envoyer")))
+
+    def suivi_des_revisions(an: list[dict]) -> list[dict]:
+        """Journal de suivi d'une société, une ligne par révision : ancien loyer, indice, nouveau loyer, date d'effet,
+        validation du bailleur, courrier, création dans Pennylane. Ce n'est pas un journal comptable."""
+        lignes = []
+        for a in an:
+            envois = [e for e in ecriture.journal(cx, a["dossier"]["code"]) if e["etat"] == "créé"]
+            for sit in a["situations"]:
+                b = sit.bail
+                du_bail = [e for e in envois if e.get("bail_id") == b["id"]]
+                revs = []
+                if b.get("calcule") and b.get("date_effet"):
+                    _, calculees, dec = revisions(b)
+                    for l in calculees:
+                        d_ = l.echeance.date_revision
+                        x = dec.get(l.echeance.numero, {})
+                        if d_ > jour() and l.loyer_retenu is None and not x:
+                            continue                     # à venir, indice non publié, rien de décidé : pas encore un fait
+                        revs.append({"date": d_, "indice": f"{b['indice']} {l.echeance.trimestre_reference}".replace("-", " "),
+                                     "valeur": l.indice_reference, "avant": l.loyer_precedent,
+                                     "apres": l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu,
+                                     "decision": l.decision, "courrier_le": x.get("courrier_le"),
+                                     "valide": validation(b, d_, l.echeance.numero)})
+                else:
+                    derniere, prochaine = rp._d(b.get("date_derniere_revision")), rp._d(b.get("date_prochaine_revision"))
+                    if derniere:
+                        revs.append({"date": derniere, "indice": b.get("indice") or "", "valeur": None, "avant": b.get("loyer_precedent_annuel"),
+                                     "apres": b.get("loyer_attendu_annuel"), "decision": DECISIONS[0], "courrier_le": None,
+                                     "valide": validation(b, derniere)})
+                    if prochaine and b.get("loyer_prochain_annuel") is not None:
+                        revs.append({"date": prochaine, "indice": b.get("indice") or "", "valeur": None, "avant": b.get("loyer_attendu_annuel"),
+                                     "apres": b.get("loyer_prochain_annuel"), "decision": DECISIONS[0], "courrier_le": None,
+                                     "valide": validation(b, prochaine)})
+                revs.sort(key=lambda r: r["date"])
+                for i, r in enumerate(revs):
+                    suivante = revs[i + 1]["date"] if i + 1 < len(revs) else date.max
+                    r["bail"], r["dossier"] = b, a["dossier"]
+                    r["envois"] = [e for e in du_bail if (
+                        e["cle"].endswith(f"rappel-{r['date'].isoformat()}") if e.get("nature") == "facture"
+                        else r["date"] <= (rp._d(e["cle"][-10:]) or date.min) < suivante)]
+                lignes += revs
+        return sorted(lignes, key=lambda r: (r["date"], r["bail"]["code"]), reverse=True)
+
+    @app.get("/dossiers/{code}/journal", response_class=HTMLResponse)
+    def societe_journal(request: Request, code: str):
+        """Onglet « Journal » : le suivi des révisions, puis ce qui a été envoyé à Pennylane et les dernières actions."""
+        d, an = societe_ou_404(code)
+        envois = ecriture.journal(cx, d["code"])
+        return gabarits.TemplateResponse(request, "societe_journal.html", contexte(
+            request, page="societes", d=d, onglet="journal", suivi=suivi_des_revisions(an), envois=envois[:50], nb_envois=len(envois),
+            VALIDATION_DEPUIS=VALIDATION_DEPUIS,
+            historique=[dict(r) for r in cx.execute("SELECT * FROM historique WHERE dossier=? ORDER BY id DESC LIMIT 40", (d["code"],))]))
+
+    @app.get("/dossiers/{code}/abonnements", response_class=HTMLResponse)
+    def societe_abonnements(request: Request, code: str, message: str = ""):
+        d, _ = societe_ou_404(code)
+        return page_abonnements(request, d["code"], message=message, societe=d)
+
+    @app.get("/dossiers/{code}/etats", response_class=HTMLResponse)
+    def societe_etats(request: Request, code: str, debut: str = "", annee: int | None = None):
+        d, _ = societe_ou_404(code)
+        return page_etats(request, d["code"], debut, annee, societe=d)
+
+    # ------------------------------------------------------------ courriers aux locataires, en lot
     @app.get("/courriers", response_class=HTMLResponse)
     def courriers(request: Request, horizon: int = 90, dossier: str = "", message: str = ""):
-        """Les courriers de réindexation : à envoyer, en attente d'indice, envoyés."""
+        """Les courriers de réindexation, toutes sociétés ou une seule : à envoyer (révisions validées), en attente, envoyés."""
         horizon = min(max(horizon, 30), 730)
         toutes = chaine(horizon, dossier)
-        par = lambda etat: [l for l in toutes if l["courrier"] == etat]
+        par = lambda *etats: [l for l in toutes if l["courrier"] in etats]
         envoyes = sorted(par("envoye"), key=lambda l: l["r"]["courrier_le"] or "", reverse=True)
         return gabarits.TemplateResponse(request, "courriers.html", contexte(
-            request, page="courriers", horizon=horizon, dossier=dossier, message=message, noms=noms_societes(),
-            a_envoyer=par("a_envoyer"), non_dates=par("non_date"), attente=par("attente"), envoyes=envoyes))
+            request, page="accueil", horizon=horizon, dossier=dossier, message=message, noms=noms_societes(),
+            a_envoyer=par("a_envoyer"), non_dates=par("non_date"), attente=par("attente", "apres_validation"), envoyes=envoyes))
 
     # ------------------------------------------------------------ abonnements à créer
     def statut_abonnement(sit, r: dict | None, cand: dict | None) -> dict:
         """Où en est l'abonnement de la période suivante d'un bail, et pourquoi : prêt, bloqué, pas encore créable, créé."""
         b = sit.bail
         base = {"bail": b, "sit": sit, "r": r, "cand": cand, "lien": None, "bouton": ""}
+        if cand and cand["a_valider"]:
+            return {**base, "etat": "a_valider", "date": rp._d(cand["debut"]) or jour(),
+                    "texte": f"Après la validation du bailleur : {cand['bloquants'][0].detail}",
+                    "lien": f"/dossiers/{b['dossier']}/revisions?action=valider", "bouton": "Valider la révision"}
         if cand:
             return {**base, "etat": "pret" if cand["pret"] else "bloque", "texte": cand["periode"],
                     "lien": f"/baux/{b['id']}/abonnement", "bouton": "Ouvrir la création" if cand["pret"] else "Voir le détail"}
@@ -1978,26 +2226,43 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return sortie
 
     def page_abonnements(request: Request, dossier: str = "", erreur: str = "", statut: int = 200,
-                         resultats: list[dict] | None = None, lot: str = "", message: str = ""):
+                         resultats: list[dict] | None = None, lot: str = "", message: str = "", societe: dict | None = None):
+        """Ce qu'il y a à créer dans Pennylane. Sans société : la création en lot, toutes sociétés. Avec `societe` : l'onglet
+        « Abonnements » de sa fiche, qui montre aussi les abonnements lus dans Pennylane."""
         an = analyses(dossier or None)
         cands = candidats(an)
         statuts = statuts_abonnements(an, cands)
         prets = sorted([c for c in cands if c["pret"]], key=lambda c: (c["debut"] or c["revision"] or "", c["dossier"]["nom"], c["bail"]["code"]))
-        bloques = [c for c in cands if not c["pret"]]
+        bloques = [c for c in cands if not c["pret"] and not c["a_valider"]]
+        rappels_a_valider = [c for c in cands if c["a_valider"] and c["nature"] == "facture"]
         a_corriger = [s for s in statuts if s["etat"] in ("client", "borner")]
-        plus_tard = sorted([s for s in statuts if s["etat"] in ("attente", "plus_tard")],
-                           key=lambda s: (s["date"], s["dossier"]["nom"], s["bail"]["code"]))      # le plus proche d'abord
+        plus_tard = sorted([s for s in statuts if s["etat"] in ("attente", "plus_tard", "a_valider")],
+                           key=lambda s: (s["etat"] != "a_valider", s["date"], s["dossier"]["nom"], s["bail"]["code"]))
         a_jour = [s for s in statuts if s["etat"] in ("cree", "a_jour")]
         codes = {a["dossier"]["code"] for a in an}
         derniers = [e for e in ecriture.journal(cx) if e["dossier"] in codes][:10]
+        lus = []
+        if societe:                                      # les abonnements de la société, tels que lus dans Pennylane
+            x = depot.charger(cx, societe["code"], jour(), chemin_indices, bool(societe.get("archive")))[0]
+            par_bail, orphelins = rp.rattacher(x["baux"], x["abonnements"], x["liens"].get("abonnements"))
+            baux = {b["id"]: b for b in x["baux"]}
+            clients = {c["id"]: c for c in depot.clients_du_dossier(cx, societe["code"])}
+            ordre = {"in_progress": 0, "not_started": 1, "pending": 2, "draft": 3}
+            lus = [{**r, "bail": baux.get(bail_id), "client": clients.get(r.get("customer_id"))}
+                   for bail_id, abos in [*par_bail.items(), (None, orphelins)] for r in abos]
+            lus.sort(key=lambda r: (ordre.get(r.get("statut"), 9), (r["bail"] or {}).get("code") or "~", r.get("debut") or ""))
         return gabarits.TemplateResponse(request, "abonnements.html", contexte(
-            request, page="abonnements", dossier=dossier, noms=noms_societes(), erreur=erreur, message=message,
+            request, page="societes" if societe else "accueil", dossier=dossier, noms=noms_societes(), erreur=erreur, message=message,
             resultats=resultats, lot=lot, prets=prets, bloques=bloques, a_corriger=a_corriger, plus_tard=plus_tard, a_jour=a_jour,
+            rappels_a_valider=rappels_a_valider, d=societe, onglet="abonnements", lus=lus, a=an[0] if societe and an else None,
             derniers=derniers, sans_relecture=sorted({c["mode"] for c in prets if c["mode"] != ecriture.MODE_IMPOSE})), status_code=statut)
 
     @app.get("/abonnements", response_class=HTMLResponse)
     def abonnements(request: Request, dossier: str = "", message: str = ""):
-        return page_abonnements(request, dossier, message=message)
+        """Création en lot, toutes sociétés. Les abonnements d'une société sont dans l'onglet « Abonnements » de sa fiche."""
+        if dossier:
+            return RedirectResponse(f"/dossiers/{dossier}/abonnements", status_code=303)
+        return page_abonnements(request, message=message)
 
     @app.get("/creations")
     def creations():
@@ -2007,15 +2272,20 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
     async def creations_lancer(request: Request):
         champs = urllib.parse.parse_qs((await request.body()).decode("utf-8"))
         choix = champs.get("choix", [])
+        origine = (champs.get("dossier") or [""])[0]       # lot lancé depuis l'onglet « Abonnements » d'une société : on y revient
+        societe = dossier_ou_404(origine) if origine else None
+
+        page = lambda **kw: page_abonnements(request, societe["code"] if societe else "", societe=societe, **kw)
+
         if not choix:
-            return page_abonnements(request, erreur="Aucune création cochée.", statut=400)
+            return page(erreur="Aucune création cochée.", statut=400)
         if (champs.get("confirmation") or [""])[0].strip() != str(len(choix)):
-            return page_abonnements(request, erreur=f"Confirmation incorrecte : {len(choix)} création(s) cochée(s), saisir ce nombre.", statut=400)
+            return page(erreur=f"Confirmation incorrecte : {len(choix)} création(s) cochée(s), saisir ce nombre.", statut=400)
         demandes = []
         for c in choix:
             morceaux = c.split(":")
             if len(morceaux) != 3 or not morceaux[0].isdigit() or morceaux[1] not in ("abonnement", "facture"):
-                return page_abonnements(request, erreur="Demande illisible : recharger la page.", statut=400)
+                return page(erreur="Demande illisible : recharger la page.", statut=400)
             demandes.append((int(morceaux[0]), morceaux[1], morceaux[2]))
         lot = datetime.now().strftime("%Y%m%d-%H%M%S")
         # une seule relecture de Pennylane par dossier réel, avant la première écriture du lot
@@ -2044,7 +2314,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         referentiel.tracer(cx, "Créations en lot", f"lot {lot} : {sum(1 for x in resultats if x['etat'] == 'créé')} création(s) "
                                                    f"sur {len(resultats)} demandée(s)")
         cx.commit()
-        return page_abonnements(request, erreur=arret, resultats=resultats, lot=lot)
+        return page(erreur=arret, resultats=resultats, lot=lot)
 
     # ------------------------------------------------------------ contrôle Pennylane
     @app.get("/controle", response_class=HTMLResponse)
@@ -2105,11 +2375,19 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
 
     @app.get("/etats", response_class=HTMLResponse)
     def etats(request: Request, dossier: str = "", debut: str = "", annee: int | None = None):
+        """États du portefeuille. Ceux d'une société sont dans l'onglet « États » de sa fiche."""
+        if dossier:
+            q = {k: v for k, v in (("debut", debut), ("annee", annee)) if v}
+            return RedirectResponse(f"/dossiers/{dossier}/etats" + ("?" + urllib.parse.urlencode(q) if q else ""), status_code=303)
+        return page_etats(request, "", debut, annee)
+
+    def page_etats(request: Request, dossier: str, debut: str, annee: int | None, societe: dict | None = None):
         premier = lire_debut(debut)
         annee = annee_valide(annee)
         societes = projections(dossier, premier)
         return gabarits.TemplateResponse(request, "etats.html", contexte(
-            request, page="etats", dossier=dossier, noms={c: n for c, n in noms_societes().items() if c in codes_societes()},
+            request, page="societes", dossier=dossier, noms={c: n for c, n in noms_societes().items() if c in codes_societes()},
+            d=societe, onglet="etats",
             societes=societes, ensemble=projection.totaliser([l for s in societes for l in s["lignes"]]),
             premier=premier, fin=projection.fenetre(premier)[1], mois=[projection.libelle_mois(m) for m in projection.mois_de(premier)],
             debut=f"{premier:%Y-%m}", annee=annee, annees=[jour().year + 1, jour().year, jour().year - 1, jour().year - 2],
