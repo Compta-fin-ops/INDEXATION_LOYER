@@ -39,15 +39,15 @@ MODES = {"awaiting_validation": "brouillon à valider", "finalized": "finalisée
 TYPES = {
     "REVISION_NON_REPERCUTEE": "Révision non répercutée", "TERME_ECHU": "Abonnement à terme échu",
     "SANS_ABONNEMENT": "Bail sans abonnement", "ECHEANCE_MANQUANTE": "Échéance non facturée",
-    "DOUBLON": "Abonnements en doublon", "IMPAYE": "Impayé", "MONTANT": "Montant à vérifier",
-    "PRODUIT": "Produit de facturation", "IBAN": "Coordonnées bancaires", "DEPOT": "Dépôt de garantie", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
+    "DOUBLON": "Abonnements en doublon", "MONTANT": "Montant à vérifier",
+    "PRODUIT": "Produit de facturation", "DEPOT": "Dépôt de garantie", "NON_BORNE": "Abonnement non borné", "RENOUVELLEMENT": "Période suivante à préparer",
     "FACTURE_BROUILLON": "Facture en brouillon", "ABONNEMENT_BROUILLON": "Abonnement en brouillon",
     "PERIODICITE": "Périodicité différente", "ORPHELIN": "Abonnement sans bail",
     "INDICE_ATTENDU": "Indice attendu", "GEL": "Révision gelée", "FIN_BAIL": "Terme du bail", "DEMARRAGE": "Abonnement programmé",
     "CONTINUITE": "Enchaînement des abonnements", "MONTANT_SUIVANT": "Montant de l'abonnement suivant",
     "APRES_SORTIE": "Abonnement après la sortie", "CLIENT": "Client Pennylane", "TVA": "Taux de TVA", "MODE": "Mode de finalisation",
 }
-SUIVI_LOCATAIRE = ("IMPAYE", "DEPOT")       # écarts qui relèvent du suivi du locataire, pas de la concordance avec Pennylane
+SUIVI_LOCATAIRE = ("DEPOT",)                # écarts qui relèvent du suivi du locataire, pas de la concordance avec Pennylane
 
 
 def _eur(x, decimales: int = 0) -> str:
@@ -268,8 +268,6 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             "nb_baux": sum(a["nb_baux"] for a in an), "nb_dossiers": len(an),
             "nb_ok": sum(a["nb_ok"] for a in an),
             "compte": {g: sum(a["compte"][g] for a in an) for g in rp.GRAVITES},
-            "impayes": round(sum(a["impayes"] for a in an), 2),
-            "nb_impayes": sum(1 for e in ecarts if e.type == "IMPAYE"),
             "revisions_60j": sum(1 for l in horizon if l["nature"] == "Révision du loyer"),
             "sous_facturation": round(sum(e.montant for e in ecarts
                                           if e.type in ("REVISION_NON_REPERCUTEE", "TERME_ECHU", "SANS_ABONNEMENT")), 2),
@@ -484,7 +482,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         etats: dict[int, set] = {}
         for a in an:
             for e in a["ecarts"]:
-                if e.bail_id is None or e.gravite == "info" or e.type in ("IMPAYE", "DEPOT") or (e.type == "RENOUVELLEMENT" and e.bail_id in pilotes):
+                if e.bail_id is None or e.gravite == "info" or e.type in SUIVI_LOCATAIRE or (e.type == "RENOUVELLEMENT" and e.bail_id in pilotes):
                     continue
                 etats.setdefault(e.bail_id, set()).add("corriger" if e.gravite == "bloquant" else "regulariser")
         for l in pilote:
@@ -556,9 +554,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                     continue
                 elif indice and (r["publie"] or r["gel"]) != (indice == "publie"):
                     continue
-                # dans une liste, l'état dit si la facturation suit le bail. Les factures impayées relèvent du recouvrement :
-                # elles se lisent sur la fiche du bail, pas ici, où elles noieraient le reste.
-                autres = [e for e in sit.ecarts if e.type not in ("IMPAYE", "DEPOT")]
+                # dans une liste, l'état dit si la facturation suit le bail ; le dépôt de garantie se lit sur la fiche du bail
+                autres = [e for e in sit.ecarts if e.type not in SUIVI_LOCATAIRE]
                 lignes.append({"sit": sit, "etats": etats.get(b["id"], set()), "r": r, "n": rp.ECHEANCES_PAR_AN.get(b.get("periodicite"), 12),
                                "ecarts": [e for e in autres if e.gravite != "info"],
                                "gravite": next((g for g in rp.GRAVITES if any(e.gravite == g for e in autres)), "ok")})
@@ -1527,31 +1524,6 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return Response(contenu, media_type="application/pdf", headers={
             "Content-Disposition": f'inline; filename="{code}_revisions_{annee}.pdf"'})
 
-    @app.get("/baux/{bail_id}/releve.pdf")
-    def releve_pdf(bail_id: int, courrier: int = 0, depuis: str = ""):
-        """Relevé des factures du bail depuis une date (douze mois par défaut), seul ou précédé du courrier de régularisation."""
-        b = ligne_bail(bail_id)
-        a = analyses(b["dossier"])[0]
-        sit = next(x for x in a["situations"] if x.bail["id"] == bail_id)
-        try:
-            debut = date.fromisoformat(depuis) if depuis else date(jour().year - 1, jour().month, 1)
-        except ValueError:
-            raise HTTPException(400, "Date de début illisible.")
-        lignes = editions.lignes_releve(sit.factures, debut)
-        if not lignes:
-            raise HTTPException(404, "Aucune facture émise sur la période.")
-        n = rp.ECHEANCES_PAR_AN.get(sit.bail.get("periodicite"), 12)
-        ht = round(sit.attendu_annuel / n, 2)
-        attendu = round(ht + ht * (sit.bail.get("tva_pct") or 0) / 100, 2) if sit.bail.get("calcule") else None
-        d = dossier_ou_404(b["dossier"])
-        contenu = editions.releve(d, sit.bail, lignes, debut, jour(), courrier=bool(courrier), attendu_ttc=attendu,
-                                  unite=rp.UNITE.get(sit.bail.get("periodicite"), "échéance"), fictif=d["source_referentiel"] == FICTIF)
-        referentiel.tracer(cx, "Courrier de régularisation édité" if courrier else "Relevé des factures édité",
-                           f"depuis le {debut:%d/%m/%Y}, solde {sum(l['reste'] for l in lignes):.2f} € TTC", b["dossier"], bail_id)
-        cx.commit()
-        return Response(contenu, media_type="application/pdf", headers={
-            "Content-Disposition": f'inline; filename="{b["dossier"]}_{b["code"]}_{"regularisation" if courrier else "releve"}_{jour():%Y-%m-%d}.pdf"'})
-
     @app.post("/baux/{bail_id}/pieces")
     async def piece_deposer(request: Request, bail_id: int):
         b = bail_actif(bail_id)
@@ -2011,7 +1983,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         return {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers WHERE archive IS NULL ORDER BY nom")}
 
     def ecarts_a_corriger(ecarts) -> list:
-        """Écarts entre le bail et Pennylane : ni les informations, ni les impayés et dépôts, qui relèvent du suivi du locataire."""
+        """Écarts entre le bail et Pennylane : ni les informations, ni les dépôts de garantie, qui relèvent du suivi du locataire."""
         return [e for e in ecarts if e.gravite != "info" and e.type not in SUIVI_LOCATAIRE]
 
     ACTIONS = {"valider": "À valider", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "bloque": "Bloquées",

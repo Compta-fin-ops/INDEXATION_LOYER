@@ -93,14 +93,13 @@ def test_renouvellement_mesure_sur_le_debut_de_la_periode_suivante():
     assert "RENOUVELLEMENT" not in _types(lointain)
 
 
-def test_factures_impayee_brouillon_et_echeance_manquante():
+def test_factures_brouillon_et_echeance_manquante():
+    """Le règlement des factures n'est pas suivi : une facture échue et non réglée ne lève aucun écart."""
     s = rp.analyser_bail(_bail(), [_abo()], [
         _facture(id=1, date="2026-11-01"),
         _facture(id=2, date="2026-08-01", echeance="2026-08-11", statut="late", restant_du=1380.0),
         _facture(id=3, date="2026-10-01", statut="draft", restant_du=1380.0)], AUJ)
-    assert _types(s) == {"IMPAYE", "FACTURE_BROUILLON"}
-    impaye = next(e for e in s.ecarts if e.type == "IMPAYE")
-    assert impaye.gravite == "bloquant" and impaye.montant == 1380.0      # plus de 60 jours de retard
+    assert _types(s) == {"FACTURE_BROUILLON"}
     sans_facture = rp.analyser_bail(_bail(), [_abo()], [_facture(date="2026-10-01")], AUJ)
     assert "ECHEANCE_MANQUANTE" in _types(sans_facture)
 
@@ -165,7 +164,7 @@ def test_simulation_deterministe_et_coherente(base_demo):
     cx = db.connecter(base_demo)
     analyses = [rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], AUJ) for x in depot.charger(cx)]
     types = {e.type for a in analyses for e in a["ecarts"]}
-    assert {"REVISION_NON_REPERCUTEE", "TERME_ECHU", "SANS_ABONNEMENT", "NON_BORNE", "IMPAYE", "ORPHELIN"} <= types
+    assert {"REVISION_NON_REPERCUTEE", "TERME_ECHU", "SANS_ABONNEMENT", "NON_BORNE", "ORPHELIN"} <= types and not {"IMPAYE", "IBAN"} & types
     attendu, facture = sum(a["attendu_annuel"] for a in analyses), sum(a["facture_annuel"] for a in analyses)
     assert 0 < facture < attendu
     # un bail au scénario nominal est conforme : aucune fausse alerte de structure
@@ -297,32 +296,24 @@ def test_avertissement_jour_de_facturation_et_revision():
     assert not controles["Jour de facturation présent dans tous les mois"].ok
 
 
-def test_releve_et_courrier_de_regularisation(tmp_path):
-    from console import editions
-    factures = [_facture(id=1, date="2025-10-01", montant_ttc=100.0, restant_du=0.0),
-                _facture(id=2, date="2026-10-01", numero="F-2", echeance="2026-10-10", montant_ttc=1380.0, restant_du=0.0, statut="paid"),
-                _facture(id=3, date="2026-11-01", numero="F-3", echeance="2026-11-10", montant_ttc=1380.0, restant_du=80.0, statut="late"),
-                _facture(id=4, date="2026-11-02", montant_ttc=500.0, restant_du=500.0, statut="draft"),
-                _facture(id=5, date="2026-11-03", montant_ttc=-50.0, restant_du=0.0, statut="credit_note")]
-    lignes = editions.lignes_releve(factures, date(2025, 12, 1))
-    assert [l["numero"] for l in lignes] == ["F-2", "F-3"] and lignes[1]["regle"] == 1300.0 and lignes[1]["statut"] == "En retard"
-    pdf = editions.releve({"nom": "SCI"}, {"code": "B01", "locataire": "X", "local": "L"}, lignes, date(2025, 12, 1), AUJ,
-                          courrier=True, attendu_ttc=1380.0)
-    assert pdf.startswith(b"%PDF")
-    # depuis la page du bail : un bail du portefeuille fictif avec une facture impayée
+def test_plus_de_suivi_des_impayes(tmp_path):
+    """Ni écart, ni relevé, ni courrier de régularisation : la fiche du bail liste les factures sans leur règlement."""
     chemin = tmp_path / "demo.sqlite"
     simulation.charger_demo(db.connecter(chemin), AUJ)
     c = client_connecte(creer_app(chemin, AUJ), chemin, "lecture")
     cx = db.connecter(chemin)
-    impayes = [e for x in depot.charger(cx, aujourdhui=AUJ)
-               for e in rp.analyser_dossier(x["dossier"], x["baux"], x["abonnements"], x["factures"], AUJ)["ecarts"] if e.type == "IMPAYE"]
-    bail_id = impayes[0].bail_id
+    bail_id = cx.execute("SELECT b.id FROM baux b JOIN factures f ON f.dossier=b.dossier AND f.customer_id=b.customer_id "
+                         "WHERE f.statut='late' AND f.restant_du>0 LIMIT 1").fetchone()[0]      # un locataire en retard de paiement
     page = c.get(f"/baux/{bail_id}").text
-    assert "Courrier de demande de régularisation" in page and "non lettré" in page
-    r = c.get(f"/baux/{bail_id}/releve.pdf?courrier=1")
-    assert r.status_code == 200 and r.content.startswith(b"%PDF") and "regularisation" in r.headers["content-disposition"]
-    assert c.get(f"/baux/{bail_id}/releve.pdf?depuis=n-importe").status_code == 400
-    assert c.get(f"/baux/{bail_id}/releve.pdf?depuis=2030-01-01").status_code == 404
+    for texte in ("impayée", "Reste dû", "Réglé", "régularisation", "releve.pdf", "En retard"):
+        assert texte not in page, texte
+    assert 'id="factures"' in page and "Émise</span>" in page
+    assert c.get(f"/baux/{bail_id}/releve.pdf").status_code == 404
+    synthese = c.get("/api/synthese").json()
+    assert "impayes" not in synthese and "nb_impayes" not in synthese
+    assert not [e for e in c.get("/api/ecarts").json() if e["type"] in ("IMPAYE", "IBAN")]
+    controle = c.get("/controle").text
+    assert "Impayé" not in controle and "Coordonnées bancaires" not in controle
 
 
 def test_navigation_societe_a_onglets_reglages_et_fiche_du_bail(tmp_path):

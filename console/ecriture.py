@@ -307,30 +307,20 @@ def controles_reprise(proposition: dict, bail: dict) -> list[Controle]:
 
 
 def controles_iban(proposition: dict) -> list[Controle]:
-    """L'IBAN n'est pas un champ de l'abonnement Pennylane : s'il y figure, c'est dans un texte. Tout IBAN lu dans
-    les textes de l'abonnement existant doit se retrouver dans ce qui va être créé ; sinon la création d'un
-    abonnement est bloquée. Une facture de rappel naît en brouillon : l'absence y est signalée, sans bloquer."""
+    """Garde-fou silencieux. Les coordonnées bancaires viennent du pied de page du modèle de facture, reconduit avec
+    l'abonnement : rien n'est donc contrôlé ni affiché à leur sujet. Seul cas signalé : un IBAN écrit en toutes lettres
+    dans un texte de l'abonnement existant, et qui ne se retrouverait pas dans ce qui va être créé. La création d'un
+    abonnement est alors bloquée ; une facture de rappel, qui naît en brouillon, le signale sans bloquer."""
     r = proposition["reprise"]
     abonnement = "customer_invoice_data" in proposition["corps"]
-    trouves, perdus = r.get("ibans") or [], [i for i in r.get("ibans") or [] if not i["repris"]]
-    if perdus:
-        return [Controle("IBAN de l'abonnement existant reconduit", False,
-                         " ; ".join(f"{i['iban']} ({i['ou']} de l'abonnement n° {r['abonnement']})" for i in perdus)
-                         + " : absent de ce qui va être créé. "
-                         + ("Lever d'abord ce qui empêche de recopier les lignes de l'abonnement, ou créer cette période à la main dans Pennylane."
-                            if abonnement else "À ajouter sur le brouillon dans Pennylane avant de le valider."), bloquant=abonnement)]
-    if trouves:
-        return [Controle("IBAN de l'abonnement existant reconduit", True,
-                         " ; ".join(f"{i['iban']} ({i['ou']})" for i in trouves)
-                         + (". Ligne(s) de l'ancienne mention reportée(s) à la fin de la nouvelle : " + " / ".join(r["lignes_bancaires"])[:400]
-                            if r.get("lignes_bancaires") else "."), bloquant=False)]
-    modele = (f"le modèle de facture n° {r['modele_facture']}, reconduit," if r.get("modele_facture") else
-              "le modèle de facture par défaut de la société, l'abonnement existant n'en désignant aucun,")
-    return [Controle("Coordonnées bancaires", True,
-                     f"Aucun IBAN dans les textes de l'abonnement n° {r['abonnement']}"
-                     + ("" if r.get("textes_lus") else " (ses lignes n'ont pas été lues)")
-                     + f" : s'il figure sur les factures, il vient de Pennylane ({modele} ou les réglages de facturation), "
-                     "que la console ne lit pas. À constater sur la première facture.", bloquant=False)]
+    perdus = [i for i in r.get("ibans") or [] if not i["repris"]]
+    if not perdus:
+        return []
+    return [Controle("IBAN de l'abonnement existant reconduit", False,
+                     " ; ".join(f"{i['iban']} ({i['ou']} de l'abonnement n° {r['abonnement']})" for i in perdus)
+                     + " : absent de ce qui va être créé. "
+                     + ("Lever d'abord ce qui empêche de recopier les lignes de l'abonnement, ou créer cette période à la main dans Pennylane."
+                        if abonnement else "À ajouter sur le brouillon dans Pennylane avant de le valider."), bloquant=abonnement)]
 
 
 def verifier_reponse(nature: str, corps: dict, reponse: dict | None) -> str:

@@ -1,4 +1,4 @@
-"""Éditions de la console : état annuel des révisions d'une société, situation des loyers remise au gérant, en PDF."""
+"""Éditions de la console : état annuel des révisions d'une société, situation des loyers remise au gérant, en PDF et en Excel."""
 from __future__ import annotations
 
 import io
@@ -309,91 +309,6 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
         pied(canvas, d)
 
     doc.build(el, onFirstPage=pied, onLaterPages=suite)
-    return tampon.getvalue()
-
-
-# ---------------------------------------------------------------------------
-# Relevé des factures d'un bail, et courrier de demande de régularisation
-# ---------------------------------------------------------------------------
-STATUTS_RELEVE = {"paid": "Payée", "late": "En retard", "upcoming": "À échoir", "partially_paid": "Partiellement payée",
-                  "unpaid": "Non payée"}
-HORS_RELEVE = ("draft", "cancelled", "credit_note", "proforma", "shipping_order", "purchasing_order",
-               "estimate_pending", "estimate_accepted", "estimate_invoiced", "estimate_denied")
-
-
-def lignes_releve(factures: list[dict], depuis: date) -> list[dict]:
-    """Factures émises depuis `depuis`, de la plus ancienne à la plus récente. Brouillons, avoirs, devis et factures
-    annulées sont écartés : le signe des montants d'un avoir n'a pas été vérifié."""
-    sortie = []
-    for f in factures:
-        d = date.fromisoformat(str(f["date"])[:10]) if f.get("date") else None
-        if d is None or d < depuis or f.get("statut") in HORS_RELEVE:
-            continue
-        ttc, reste = f.get("montant_ttc") or 0.0, f.get("restant_du") or 0.0
-        sortie.append({"date": d, "numero": f.get("numero") or "", "origine": f.get("origine") or "",
-                       "echeance": date.fromisoformat(str(f["echeance"])[:10]) if f.get("echeance") else None,
-                       "ttc": ttc, "regle": round(ttc - reste, 2), "reste": reste,
-                       "statut": STATUTS_RELEVE.get(f.get("statut"), f.get("statut") or "")})
-    return sorted(sortie, key=lambda x: (x["date"], x["numero"]))
-
-
-def releve(societe: dict, bail: dict, lignes: list[dict], depuis: date, aujourdhui: date, courrier: bool = False,
-           attendu_ttc: float | None = None, unite: str = "mois", fictif: bool = False) -> bytes:
-    """PDF : relevé des factures du bail ; précédé, si `courrier`, d'une demande cordiale de régularisation."""
-    ss = getSampleStyleSheet()
-    base = ParagraphStyle("b", parent=charte.CORPS, spaceAfter=6)
-    petit = charte.LEGENDE
-    cell = charte.CELLULE
-    droite = ParagraphStyle("d", parent=base, alignment=2)
-    titre = ParagraphStyle("t", parent=charte.TITRE_2, spaceBefore=4, spaceAfter=3)
-    total_du = round(sum(l["reste"] for l in lignes), 2)
-    nl = lambda t: _xml(t).replace("\n", "<br/>")
-    tampon = io.BytesIO()
-    doc = SimpleDocTemplate(tampon, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=18 * mm,
-                            title=f"Relevé – {bail.get('locataire', '')}", author=societe["nom"])
-    el = []
-    if fictif:
-        el.append(Paragraph("DOCUMENT DE DÉMONSTRATION – VALEURS FICTIVES",
-                            charte.DEMO))
-    el += [Paragraph(f"<b>{_xml(societe['nom'])}</b>" + (f"<br/>{nl(societe.get('adresse'))}" if societe.get("adresse") else ""), base),
-           Spacer(1, 6 * mm),
-           Paragraph(f"<b>{_xml(bail.get('locataire'))}</b>" + (f"<br/>{nl(bail.get('adresse_locataire'))}" if bail.get("adresse_locataire") else ""), droite),
-           Spacer(1, 4 * mm),
-           Paragraph(f"{_xml(societe.get('ville_signature')) + ', ' if societe.get('ville_signature') else ''}le {aujourdhui:%d/%m/%Y}", droite)]
-    if courrier:
-        el += [Paragraph(f"<b>Objet : relevé de compte – {_xml(bail.get('local'))}</b>", base), Spacer(1, 2 * mm),
-               Paragraph("Madame, Monsieur,", base),
-               Paragraph(f"Vous trouverez ci-dessous le relevé des factures émises depuis le {depuis:%d/%m/%Y} au titre du bail des locaux "
-                         f"désignés ci-dessus. Sauf erreur ou omission de notre part, il fait apparaître au {aujourdhui:%d/%m/%Y} "
-                         f"un solde restant dû de <b>{_eur(total_du)}</b> toutes taxes comprises.", base)]
-        if attendu_ttc is not None:
-            el.append(Paragraph(f"Ce solde peut provenir d'un virement permanent dont le montant n'a pas suivi la dernière révision du loyer. "
-                                f"Le montant de chaque échéance est aujourd'hui de <b>{_eur(attendu_ttc)}</b> toutes taxes comprises par {unite}.", base))
-        el += [Paragraph("Nous vous remercions de bien vouloir procéder à la régularisation de ce solde et, le cas échéant, d'ajuster le montant "
-                         "de votre virement. Si un règlement est intervenu entre-temps, nous vous prions de ne pas tenir compte de ce courrier.", base),
-               Paragraph("Nous restons à votre disposition pour tout renseignement et vous prions d'agréer, Madame, Monsieur, "
-                         "l'expression de nos salutations distinguées.", base), Spacer(1, 6 * mm),
-               Paragraph(f"{_xml(societe.get('signataire') or societe['nom'])}<br/>{_xml(societe.get('qualite_signataire'))}, {_xml(societe['nom'])}", droite),
-               Spacer(1, 6 * mm)]
-    el.append(Paragraph(f"Relevé des factures du {depuis:%d/%m/%Y} au {aujourdhui:%d/%m/%Y}", titre))
-    el.append(Paragraph(f"Bail {_xml(bail.get('code'))} · {_xml(bail.get('local'))}", petit))
-    el.append(Spacer(1, 3 * mm))
-    corps = [[Paragraph(t, charte.ENTETE) for t in ("Date", "Facture", "Échéance", "Montant TTC", "Réglé", "Reste dû", "Statut")]]
-    for l in lignes:
-        corps.append([Paragraph(f"{l['date']:%d/%m/%Y}", cell), Paragraph(_xml(l["numero"]) or "—", cell),
-                      Paragraph(f"{l['echeance']:%d/%m/%Y}" if l["echeance"] else "—", cell),
-                      Paragraph(_eur(l["ttc"]), ParagraphStyle("cd", parent=cell, alignment=2)),
-                      Paragraph(_eur(l["regle"]), ParagraphStyle("cd", parent=cell, alignment=2)),
-                      Paragraph(f"<b>{_eur(l['reste'])}</b>" if l["reste"] > 0.005 else _eur(l["reste"]), ParagraphStyle("cd", parent=cell, alignment=2)),
-                      Paragraph(_xml(l["statut"]), cell)])
-    corps.append([Paragraph("<b>Total</b>", cell), "", "", Paragraph(f"<b>{_eur(round(sum(l['ttc'] for l in lignes), 2))}</b>", ParagraphStyle("cd", parent=cell, alignment=2)),
-                  Paragraph(f"<b>{_eur(round(sum(l['regle'] for l in lignes), 2))}</b>", ParagraphStyle("cd", parent=cell, alignment=2)),
-                  Paragraph(f"<b>{_eur(total_du)}</b>", ParagraphStyle("cd", parent=cell, alignment=2)), ""])
-    t = Table(corps, colWidths=[20 * mm, 30 * mm, 20 * mm, 26 * mm, 24 * mm, 24 * mm, 26 * mm], repeatRows=1)
-    t.setStyle(TableStyle(charte.style_tableau(True, True, 8.5)))
-    el += [t, Spacer(1, 4 * mm),
-           Paragraph("Montants toutes taxes comprises. Règlements tels qu'enregistrés en comptabilité à la date du relevé.", petit)]
-    doc.build(el)
     return tampon.getvalue()
 
 

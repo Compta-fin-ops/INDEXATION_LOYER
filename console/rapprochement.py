@@ -323,17 +323,11 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
           detail="Renouvellement, congé ou tacite prolongation à instruire.")
 
     for f in factures:
-        d_f, ech = _d(f.get("date")), _d(f.get("echeance"))
+        d_f = _d(f.get("date"))                          # le règlement des factures n'est pas suivi : il relève du recouvrement
         if f.get("statut") == "draft" and d_f and aujourdhui - d_f > timedelta(days=DELAI_BROUILLON):
             e("FACTURE_BROUILLON", "a_traiter", f"Facture du {_fr(d_f)} restée en brouillon",
               detail=f"{_eur(f['montant_ht'])} HT, en attente de validation depuis {(aujourdhui - d_f).days} jours.",
               action="Valider la facture dans Pennylane", montant=f["montant_ht"])
-        elif (f.get("restant_du") or 0) > 0.005 and ech and ech < aujourdhui and f.get("statut") not in ("draft", *STATUTS_HORS_FACTURE):
-            retard = (aujourdhui - ech).days
-            e("IMPAYE", "bloquant" if retard > 60 else "a_traiter",
-              f"Facture {f.get('numero') or f['id']} impayée depuis {retard} jours",
-              detail=f"Échéance du {_fr(ech)}, reste dû {_eur(f['restant_du'])} TTC.",
-              action="Relancer le locataire", montant=f["restant_du"])
 
     depot = garantie.situation(bail)                      # dépôt de garantie : à compléter, à restituer, à constater
     if depot and not sorti:
@@ -548,39 +542,29 @@ def lignes_bancaires(ancienne: str | None, nouvelle: str) -> list[str]:
     return [l for l in lignes if (set(ibans(l)) - deja) or (_BIC.search(l) and l not in nouvelle)]
 
 
-def controler_ibans(dossier: dict, situations: list) -> dict:
-    """IBAN portés par les textes des abonnements en cours d'une société. Ajoute un écart « IBAN » au bail dont
-    l'abonnement porte un IBAN différent de celui de la majorité, ou n'en porte pas quand les autres en portent un.
-    Retourne {"ibans": [{iban, baux}], "sans": abonnements sans IBAN dans leurs textes, "lus": abonnements regardés}."""
-    usage: dict = {}
-    lus = []
-    for s in situations:
-        if not s.courant:
-            continue
-        trouves = [i for _, v in textes_parametres(s.courant.get("parametres")) for i in ibans(v)]
-        trouves = list(dict.fromkeys(trouves))
-        lus.append((s, trouves))
-        for i in trouves:
-            usage[i] = usage.get(i, 0) + 1
-    principal = max(usage, key=lambda i: usage[i], default=None)
-    for s, trouves in lus:
-        b = s.bail
-        e = lambda gravite, titre, detail, action: s.ecarts.append(Ecart(
-            type="IBAN", gravite=gravite, dossier=dossier["code"], titre=titre, detail=detail, action=action,
-            bail_id=b["id"], bail_code=b.get("code", ""), locataire=b.get("locataire", ""), abonnement_id=s.courant["id"]))
-        if principal and not trouves:
-            e("a_traiter", "IBAN absent des textes de l'abonnement, contrairement aux autres baux",
-              f"Les textes de l'abonnement n° {s.courant['id']} ne contiennent aucun IBAN (cela ne dit pas que la facture n'en porte pas : Pennylane peut l'imprimer de lui-même), alors que {usage[principal]} autre(s) "
-              f"abonnement(s) de la société portent {iban_lisible(principal)}.", "Ouvrir une facture de ce locataire dans Pennylane : l'IBAN y figure-t-il ?")
-        autres = [i for i in trouves if i != principal and usage[principal] > usage[i]]
-        if autres:
-            e("info", "IBAN différent de celui des autres baux",
-              f"L'abonnement n° {s.courant['id']} porte {iban_lisible(autres[0])}, contre {iban_lisible(principal)} "
-              f"pour {usage[principal]} abonnement(s) de la société.", "Vérifier l'IBAN porté sur les factures de ce locataire")
+def modeles_de_facture(situations: list) -> dict:
+    """Modèle de facture et textes des abonnements en cours d'une société. Simple information, sans écart : les
+    coordonnées bancaires sont portées par le pied de page du modèle de facture, que l'abonnement ne désigne que par
+    son numéro. Un même numéro de modèle, c'est un même pied de page.
+
+    Retourne {"lus", "modeles": [{id, nb, baux}], "sans": [baux sans modèle désigné], "textes": [{texte, nb, baux}],
+    "divers": plusieurs modèles ou textes libres dans la société, "moyens", "conditions"}."""
+    lus = [s for s in situations if s.courant and s.courant.get("parametres")]     # paramètres lus dans Pennylane seulement
+    par_modele: dict = {}
+    par_texte: dict = {}
+    for s in lus:
+        p = s.courant.get("parametres") or {}
+        par_modele.setdefault(p.get("modele"), []).append(s.bail)
+        par_texte.setdefault(" ".join((p.get("texte_libre") or "").split()), []).append(s.bail)
+    codes = lambda baux: [b.get("code", "") for b in baux]
+    modeles = sorted(({"id": k, "nb": len(v), "baux": codes(v)} for k, v in par_modele.items() if k), key=lambda m: -m["nb"])
+    textes = sorted(({"texte": k, "nb": len(v), "baux": codes(v)} for k, v in par_texte.items() if k), key=lambda x: -x["nb"])
+    sans = par_modele.get(None, []) + par_modele.get("", [])
     compter = lambda cle, libelles: sorted(((libelles.get(v, v or "non lu"), n) for v, n in
-                                           _compte((s.courant.get("parametres") or {}).get(cle) for s, _ in lus).items()), key=lambda x: -x[1])
-    return {"ibans": [{"iban": iban_lisible(i), "baux": k} for i, k in sorted(usage.items(), key=lambda x: -x[1])],
-            "sans": sum(1 for _, t in lus if not t), "lus": len(lus),
+                                           _compte((s.courant.get("parametres") or {}).get(cle) for s in lus).items()), key=lambda x: -x[1])
+    return {"lus": len(lus), "modeles": modeles, "sans": codes(sans), "textes": textes,
+            "sans_texte": codes(par_texte.get("", [])) if textes else [],
+            "divers": len(modeles) + (1 if sans and modeles else 0) > 1 or len(textes) + (1 if par_texte.get("") and textes else 0) > 1,
             "moyens": compter("paiement", LIBELLE_PAIEMENT), "conditions": compter("conditions", LIBELLE_CONDITIONS)}
 
 
@@ -951,7 +935,6 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
         situations.append(analyser_bail(b, par_bail[b["id"]], sorted(fs, key=lambda f: f.get("date") or "", reverse=True),
                                         aujourdhui, reglages))
     produits = controler_produits(dossier, situations)
-    coordonnees = controler_ibans(dossier, situations)
     ecarts = [e for s in situations for e in s.ecarts]
     crees = liens.get("abonnements") or {}
     for a in orphelins:
@@ -974,11 +957,10 @@ def analyser_dossier(dossier: dict, baux: list[dict], abonnements: list[dict], f
     ordre = {g: i for i, g in enumerate(GRAVITES)}
     ecarts.sort(key=lambda x: (ordre[x.gravite], -abs(x.montant)))
     return {
-        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives, "produits": produits, "ibans": coordonnees,
+        "dossier": dossier, "situations": situations, "ecarts": ecarts, "orphelins": orphelins, "archives": archives, "produits": produits, "modeles": modeles_de_facture(situations),
         "attendu_annuel": attendu, "facture_annuel": facture, "ecart_annuel": round(attendu - facture, 2),
         "nb_baux": len(baux), "nb_ok": sum(1 for s in situations if s.gravite in ("ok", "info")),
         "compte": {g: sum(1 for e in ecarts if e.gravite == g) for g in GRAVITES},
-        "impayes": round(sum(e.montant for e in ecarts if e.type == "IMPAYE"), 2),
         "brouillons": sum(1 for e in ecarts if e.type == "FACTURE_BROUILLON"),
     }
 

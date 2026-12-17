@@ -2,8 +2,8 @@
 
 **Thèse.** Les baux vivent dans la console : elle calcule ce que le loyer doit être, Pennylane dit ce qui est
 facturé. La console compare les deux sur tous les dossiers et ne montre que ce qui demande une décision : révision
-non répercutée, abonnement arrivé à terme, bail sans abonnement, échéance non facturée, impayé, facture restée en
-brouillon. Il n'y a plus de classeur Excel dans le circuit.
+non répercutée, abonnement arrivé à terme, bail sans abonnement, échéance non facturée, facture restée en
+brouillon. Le règlement des factures n'est pas suivi : il se lit dans Pennylane. Il n'y a plus de classeur Excel dans le circuit.
 
 ```
   Baux saisis dans la console ─┐
@@ -52,8 +52,6 @@ de l'ancien classeur. Un test vérifie que la console retrouve, bail par bail, l
 | Courriers en lot | « À faire », bouton « Courriers en lot » | Un ZIP d'un PDF par locataire, pour toutes les révisions validées par le bailleur ; puis la date d'envoi, posée d'un geste sur les courriers cochés |
 | Loyers des douze prochains mois | Onglet « États » de la société ; « États du portefeuille » depuis « Sociétés » | Par société ou pour le portefeuille, en PDF et en Excel : loyer en vigueur, réindexation de la période, loyer en fin de période, loyers de la période, apport des réindexations en € et en %, écart de facturation Pennylane ; l'Excel ajoute les douze mois en colonnes. Voir plus bas |
 | Situation des loyers à ce jour | Onglet « États » de la société (PDF et Excel) | Un PDF d'information pour le gérant, chaque ligne datée par sa date de réindexation : loyers réindexés sur douze mois (ancien et nouveau loyer, écart annuel), réindexations à venir avec indice publié, réindexations dont l'indice n'est pas publié, autres baux |
-| Relevé des factures d'un bail | Page du bail, bloc « Dernières factures » | Un PDF : les factures émises sur douze mois, montant TTC, réglé, reste dû, total. Brouillons, avoirs et devis écartés |
-| Courrier de demande de régularisation | Page du bail, quand un solde reste dû | Le relevé, précédé d'une lettre cordiale : solde dû, montant TTC actuel de l'échéance pour ajuster un virement permanent. Le reste dû est celui de Pennylane : lettrer avant d'envoyer |
 | État annuel des révisions | Onglet « États » de la société (PDF et Excel) | Un PDF par société et par année, avec la date de validation du bailleur ; un Excel par société ou pour le portefeuille, qui ajoute l'utilisateur et le commentaire de validation : pour chaque bail la révision de l'année, les indices, le coefficient, le loyer avant et après, la suite donnée, et le total |
 
 La console édite ; elle n'envoie rien. La date d'envoi d'un courrier est celle que vous posez.
@@ -193,7 +191,7 @@ DM Sans (fichiers dans `indexation_loyer/polices/`, repli sur Helvetica s'ils ma
 
 Le logo du cabinet figure sur les documents que le cabinet remet à son client : situation des loyers et état
 annuel des révisions (logo complet en première page, symbole seul sur les suivantes). Il ne figure pas sur les
-courriers adressés au locataire, révision ou relevé de compte, qui partent au nom du bailleur. Les fichiers du
+courriers de révision adressés au locataire, qui partent au nom du bailleur. Les fichiers du
 logo sont ceux de la charte, copiés tels quels dans `indexation_loyer/logos/`.
 
 ### Reprendre un bail en cours, avec son historique
@@ -358,9 +356,9 @@ réponse réelle : la lecture du nom est tolérante.
 
 ## La liste « Tous les baux » (recherche depuis « Sociétés »)
 
-La colonne « État » de cette liste dit si la facturation suit le bail. Les factures impayées n'y figurent pas et
-ne pèsent pas sur la pastille : elles relèvent du recouvrement et se lisent sur la fiche du bail, onglet
-« Factures », où elles gardent leur gravité.
+La colonne « État » de cette liste dit si la facturation suit le bail. Le règlement des factures n'est pas suivi
+par la console : ni écart d'impayé, ni relevé, ni courrier de régularisation. La fiche du bail liste les factures
+(date, numéro, origine, montants, brouillon ou émise) pour montrer d'où vient chacune.
 
 La console s'ouvre sur la liste de tous les baux, regroupés par société. Chaque société se déplie d'un clic,
 ou toutes à la fois. Aucun total de loyers ni de chiffre d'affaires : seulement ce qui est à corriger et les
@@ -420,7 +418,6 @@ le nombre d'occurrences de la période suivante, et affiche le corps de l'abonne
 | Révision passée, abonnement resté à l'ancien loyer | Bloquant, avec le rappel de loyer à facturer |
 | Abonnement terminé et rien derrière, ou bail sans abonnement | Bloquant : le loyer n'est plus facturé |
 | Occurrence passée sans facture | Bloquant |
-| Facture échue non réglée | À traiter, bloquant au-delà de 60 jours |
 | Facture en brouillon depuis plus de 7 jours | À traiter |
 | Abonnement actif sans bail au référentiel | À traiter |
 | Abonnement suivant qui chevauche l'abonnement en cours, ou échéance couverte par aucun des deux | Bloquant |
@@ -599,41 +596,27 @@ lit pas les mandats. La création en lot reprend toujours l'abonnement existant.
 Après la création, le journal signale un écart si Pennylane a retenu d'autres conditions ou un autre moyen que
 ceux envoyés.
 
-### Les coordonnées bancaires (IBAN)
+### Les coordonnées bancaires et le modèle de facture
 
-Le schéma de création d'un abonnement, tel que le cabinet l'a transmis, ne contient **aucun champ IBAN** ni
-compte bancaire. Un IBAN ne peut donc figurer sur une facture que de deux façons :
+Les coordonnées bancaires imprimées sur les factures viennent du **pied de page du modèle de facture** de Pennylane.
+L'abonnement ne désigne ce modèle que par son numéro. La console ne contrôle donc pas l'IBAN : aucun écart, aucune
+ligne de contrôle à la création.
 
-| Où est l'IBAN | Ce que fait la console |
+| Ce que la console fait | Où |
 |---|---|
-| Dans un texte de l'abonnement : mention spéciale, texte libre, description, libellé ou description d'une ligne, section | Elle le lit, le reconduit et le contrôle |
-| Dans Pennylane : modèle de facture ou réglages de facturation | Elle ne le voit pas. Elle reconduit le numéro du modèle de facture et le dit dans les contrôles |
+| Reconduire le numéro du modèle de facture de l'abonnement existant | Création : visible dans « Paramètres repris » et dans le corps exact |
+| Vérifier que Pennylane a retenu le modèle demandé | Journal, après la création |
+| Montrer le modèle utilisé par les abonnements en cours | Onglet « Abonnements » de la société, carte « Modèle de facture et paiement » ; page « Contrôle Pennylane », tableau « Modèles de facture utilisés », tout en bas, pour information |
 
-Les contrôles de la page de création :
+La console lit le **numéro** du modèle, pas son contenu : elle n'affiche pas le texte du pied de page. Un même
+numéro de modèle, c'est un même pied de page. Le tableau signale, sans en faire un écart, une société dont les
+abonnements désignent plusieurs modèles, ou dont certains n'en désignent aucun (Pennylane applique alors le modèle
+par défaut). Il montre aussi le « texte libre » des abonnements quand il y en a un.
 
-- « IBAN de l'abonnement existant reconduit » : chaque IBAN lu dans les textes de l'abonnement existant est
-  retrouvé dans ce qui va être créé. Quand la mention spéciale est remplacée par le suivi des révisions, les
-  lignes de l'ancienne mention qui portent l'IBAN, et celles qui parlent de BIC, sont reportées à la fin de la
-  nouvelle, telles quelles.
-- Un IBAN qui ne se retrouve pas **bloque** la création d'un abonnement. Cela n'arrive que s'il est porté par
-  une ligne ou une section et que les lignes n'ont pas pu être recopiées. Sur une facture de rappel, née en
-  brouillon, l'absence est signalée sans bloquer : l'IBAN s'ajoute sur le brouillon.
-- « Coordonnées bancaires » : aucun IBAN dans les textes. La console rappelle qu'il vient alors de Pennylane
-  et qu'il se constate sur la première facture.
-
-Après la création, la vérification du journal signale un écart si Pennylane a retenu un autre modèle de
-facture que celui demandé, ou si l'IBAN envoyé n'est pas dans les textes renvoyés.
-
-L'onglet « Baux » d'une société affiche, dans « Paiement sur les factures », les moyens et conditions de paiement
-des abonnements en cours, les IBAN lus et le nombre d'abonnements qui portent chacun.
-
-| Constat sur l'abonnement en cours d'un bail | Gravité |
-|---|---|
-| Aucun IBAN dans ses textes, alors que d'autres abonnements de la société en portent un (« IBAN non lu » : la facture peut en porter un, imprimé par Pennylane) | À traiter |
-| IBAN différent de celui que porte la majorité des abonnements de la société | Information |
-
-Un IBAN est reconnu à sa longueur et à sa clé de contrôle : un numéro de TVA ou de contrat n'est pas pris pour
-un IBAN. La console ne lit ni les mandats de prélèvement, ni les comptes bancaires de Pennylane.
+Garde-fou conservé, silencieux : si un IBAN est écrit en toutes lettres dans un texte de l'abonnement existant
+(mention spéciale, texte libre, ligne), il est reporté dans ce qui est créé. La création n'est bloquée que s'il ne
+pouvait pas l'être ; tant que rien ne se perd, rien ne s'affiche. La console ne lit ni les mandats de prélèvement,
+ni les comptes bancaires de Pennylane.
 
 ### Le nom de l'abonnement
 
@@ -721,8 +704,8 @@ Deux refus méritent une explication, parce qu'ils sont voulus :
 - Le schéma permet d'imposer des **factures** en brouillon. Il ne contient aucun champ demandant que
   l'**abonnement** lui-même naisse en brouillon. Son statut de création est lu dans la réponse et affiché
   dans le journal : c'est le premier point à regarder.
-- L'**IBAN** imprimé sur la facture quand il ne figure dans aucun texte de l'abonnement : il dépend du modèle
-  de facture et des réglages de Pennylane, que la console ne lit pas. À constater sur la première facture.
+- Le **pied de page** imprimé sur la facture : il dépend du modèle de facture de Pennylane, dont la console ne lit
+  que le numéro. À constater sur la première facture d'un abonnement créé par la console.
 - Risque résiduel, à connaître : un abonnement créé à tort reste un objet à arrêter à la main dans Pennylane.
   En mode brouillon, ses factures seraient des brouillons ; dans tous les modes, aucune ne naît avant la date
   de début, toujours future.

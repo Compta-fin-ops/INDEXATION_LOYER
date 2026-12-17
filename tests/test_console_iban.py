@@ -1,4 +1,5 @@
-"""Coordonnées bancaires : l'IBAN porté par les textes de l'abonnement existant doit survivre à la création."""
+"""Coordonnées bancaires : elles viennent du pied de page du modèle de facture, que la console reconduit sans le contrôler.
+Un IBAN écrit en toutes lettres dans un texte de l'abonnement existant survit tout de même à la création."""
 from tests.test_console_lot import PARAMETRES, _corps, base   # noqa: F401  (fixture)
 
 from console import ecriture, rapprochement as rp
@@ -30,7 +31,7 @@ def test_iban_de_la_mention_reporte_dans_la_nouvelle(base):
     # la mention devient le suivi des révisions, et les deux lignes bancaires sont reportées à la fin
     assert donnees["special_mention"].startswith("ILC 2022 T4")
     assert donnees["special_mention"].endswith(f"IBAN : {IBAN}\nBIC : AGRIFRPP")
-    assert "IBAN de l&#39;abonnement existant reconduit" in page and "reportée(s) à la fin de la nouvelle" in page
+    assert "IBAN de l&#39;abonnement existant" not in page and "Coordonnées bancaires" not in page       # reporté sans bruit
     rappel = _corps(c.get("/baux/1/rappel").text, "customer_invoices")
     assert rappel["special_mention"].endswith(f"IBAN : {IBAN}\nBIC : AGRIFRPP")
 
@@ -39,20 +40,26 @@ def test_iban_du_texte_libre_reconduit_tel_quel(base):
     _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
     page = c.get("/baux/1/abonnement").text
     assert _corps(page, "billing_subscriptions")["customer_invoice_data"]["pdf_invoice_free_text"] == f"Virement : {IBAN}"
-    assert IBAN + " (texte libre)" in page and "reportée(s)" not in page
+    assert "Coordonnées bancaires" not in page and "reportée(s)" not in page
 
 
-def test_sans_iban_dans_les_textes_la_console_le_dit(base):
+def test_le_modele_de_facture_est_reconduit_et_montre(base):
     _, c, cx, _ = base(True, PARAMETRES)
     page = c.get("/baux/1/abonnement").text
-    assert "Aucun IBAN dans les textes de l&#39;abonnement" in page and "modèle de facture n° 77, reconduit" in page
-    assert "Paiement sur les factures" in c.get("/dossiers/HALLES/abonnements").text
+    assert "Aucun IBAN" not in page and "Coordonnées bancaires" not in page and "modèle de facture n° 77" in page
+    assert _corps(page, "billing_subscriptions")["customer_invoice_data"]["customer_invoice_template_id"] == 77
+    societe = c.get("/dossiers/HALLES/abonnements").text
+    assert "Modèle de facture et paiement" in societe and "n° 77 · 1 abonnement(s)" in societe and "pied de page" in societe
+    controle = c.get("/controle").text                        # pour information, tout en bas, sans écart
+    assert "Modèles de facture utilisés" in controle and "n° 77" in controle and "Coordonnées bancaires" not in controle
+    assert controle.index("Par société") < controle.index("Modèles de facture utilisés")
+    assert not [e for e in c.get("/api/ecarts").json() if e["type"] == "IBAN"]
 
 
 def test_carte_de_la_societe(base):
     _, c, cx, _ = base(True, {**PARAMETRES, "texte_libre": f"Virement : {IBAN}"})
     page = c.get("/dossiers/HALLES/abonnements").text
-    assert "Paiement sur les factures" in page and IBAN + " · 1 abonnement(s)" in page
+    assert "Modèle de facture et paiement" in page and f"« Virement : {IBAN} »" in page and "IBAN non lu" not in page
 
 
 def test_iban_perdu_bloque_la_creation():
@@ -69,6 +76,9 @@ def test_iban_perdu_bloque_la_creation():
     # sur une facture de rappel, née en brouillon, l'absence est signalée sans bloquer
     c = ecriture.controles_iban({"reprise": reprise, "corps": {"special_mention": "Rappel", "invoice_lines": []}})[0]
     assert (c.ok, c.bloquant) == (False, False) and "brouillon" in c.detail
+    # garde-fou silencieux : tant que rien ne se perd, aucun contrôle n'est affiché
+    assert ecriture.controles_iban({"reprise": {**reprise, "ibans": [{**reprise["ibans"][0], "repris": True}]}, "corps": corps}) == []
+    assert ecriture.controles_iban({"reprise": {**reprise, "ibans": []}, "corps": corps}) == []
 
 
 def test_reponse_de_pennylane_iban_et_modele():
@@ -83,21 +93,18 @@ def test_reponse_de_pennylane_iban_et_modele():
     assert "modèle de facture n° 12" in ecriture.verifier_reponse("abonnement", corps, rep(customer_invoice_template={"id": 12}))
 
 
-def test_synthese_des_iban_de_la_societe():
-    class S:                                                     # situation réduite à ce que le contrôle lit
-        def __init__(self, i, mention):
+def test_modeles_de_facture_de_la_societe():
+    class S:                                                     # situation réduite à ce que la synthèse lit
+        def __init__(self, i, modele, texte=""):
             self.bail, self.ecarts = {"id": i, "code": f"B{i:02d}", "locataire": "L"}, []
-            self.courant = {"id": 100 + i, "parametres": {"mention": mention, "lignes": []}}
-    sits = [S(1, IBAN), S(2, f"Compte {IBAN}"), S(3, AUTRE), S(4, "Suivi des révisions")]
-    synthese = rp.controler_ibans({"code": "DEMO"}, sits)
-    assert synthese == {"ibans": [{"iban": IBAN, "baux": 2}, {"iban": AUTRE, "baux": 1}], "sans": 1, "lus": 4,
-                        "moyens": [("non lu", 4)], "conditions": [("non lu", 4)]}
-    assert [[(e.gravite, e.titre) for e in s.ecarts] for s in sits] == [
-        [], [], [("info", "IBAN différent de celui des autres baux")],
-        [("a_traiter", "IBAN absent des textes de l'abonnement, contrairement aux autres baux")]]
-    # aucune société n'est signalée tant qu'aucun abonnement ne porte d'IBAN : il vient alors de Pennylane
-    sans = [S(1, "Suivi"), S(2, "")]
-    assert rp.controler_ibans({"code": "DEMO"}, sans)["ibans"] == [] and not any(s.ecarts for s in sans)
+            self.courant = {"id": 100 + i, "parametres": {"modele": modele, "texte_libre": texte, "mention": IBAN, "lignes": []}}
+    sits = [S(1, 77), S(2, 77, "Payable à réception"), S(3, 12), S(4, None)]
+    m = rp.modeles_de_facture(sits)
+    assert m["modeles"] == [{"id": 77, "nb": 2, "baux": ["B01", "B02"]}, {"id": 12, "nb": 1, "baux": ["B03"]}]
+    assert m["sans"] == ["B04"] and m["textes"] == [{"texte": "Payable à réception", "nb": 1, "baux": ["B02"]}] and m["divers"] and m["lus"] == 4
+    assert not any(s.ecarts for s in sits)                       # une information, jamais un écart : l'IBAN n'est plus contrôlé
+    uniforme = rp.modeles_de_facture([S(1, 77), S(2, 77)])
+    assert not uniforme["divers"] and uniforme["sans"] == [] and uniforme["textes"] == []
 
 
 # ------------------------------------------------------------------ conditions et moyen de paiement choisis à la création

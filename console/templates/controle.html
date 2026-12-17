@@ -49,13 +49,38 @@
 {% endif %}
 
 {% if suivi %}
-<h2 style="margin-top: 26px">Suivi des locataires</h2>
-<p class="discret petit" style="margin-top: -6px">Impayés et dépôts de garantie : ils ne mettent pas en cause la concordance avec Pennylane, mais demandent une action auprès du locataire.</p>
+<h2 style="margin-top: 26px">Dépôts de garantie</h2>
+<p class="discret petit" style="margin-top: -6px">Ils ne mettent pas en cause la concordance avec Pennylane, mais demandent une action auprès du locataire.</p>
 {% for t, ecarts in suivi %}
 <div class="carte">
   <h2>{{ TYPES.get(t, t) }} <span class="compteur">{{ ecarts | length }}</span></h2>
   {{ E.lignes(ecarts, noms) }}
 </div>
 {% endfor %}
+{% endif %}
+
+{% set avec_modeles = societes | selectattr('a.modeles.lus') | list %}
+{% if avec_modeles and not type %}
+<div class="carte" id="modeles">
+  <h2>Modèles de facture utilisés</h2>
+  <div class="defile"><table>
+    <thead><tr><th>Société</th><th>Modèle de facture</th><th class="num">Abonnements en cours</th><th>Texte libre de l'abonnement</th><th></th></tr></thead>
+    <tbody>
+    {% for s in avec_modeles %}{% set c = s.a.modeles %}{% set d = s.a.dossier %}
+    {% for m in c.modeles %}
+    <tr><td>{% if loop.first %}<a class="fort" href="/dossiers/{{ d.code }}/abonnements#modeles">{{ d.nom }}</a>{% endif %}</td>
+      <td>n° {{ m.id }}{% if not loop.first %}<div class="discret petit">{{ m.baux | join(', ') }}</div>{% endif %}</td><td class="num">{{ m.nb }}</td>
+      <td class="petit">{% if loop.first %}{% for x in c.textes %}<div>« {{ x.texte[:160] }}{{ '…' if x.texte | length > 160 }} » <span class="discret">· {{ x.nb }}</span></div>{% else %}<span class="discret">aucun</span>{% endfor %}{% endif %}</td>
+      <td>{% if loop.first and c.divers %}<span class="pastille info">Plusieurs modèles ou textes</span>{% endif %}</td></tr>
+    {% endfor %}
+    {% if c.sans %}<tr><td>{% if not c.modeles %}<a class="fort" href="/dossiers/{{ d.code }}/abonnements#modeles">{{ d.nom }}</a>{% endif %}</td>
+      <td><span class="discret">aucun modèle désigné : modèle par défaut de la société</span>{% if c.modeles %}<div class="discret petit">{{ c.sans | join(', ') }}</div>{% endif %}</td><td class="num">{{ c.sans | length }}</td>
+      <td class="petit">{% if not c.modeles %}{% for x in c.textes %}<div>« {{ x.texte[:160] }}{{ '…' if x.texte | length > 160 }} » <span class="discret">· {{ x.nb }}</span></div>{% else %}<span class="discret">aucun</span>{% endfor %}{% endif %}</td>
+      <td>{% if not c.modeles and c.divers %}<span class="pastille info">Plusieurs modèles ou textes</span>{% endif %}</td></tr>{% endif %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Pour information, sans incidence sur la conformité. Les coordonnées bancaires sont portées par le pied de page du modèle de facture : la console lit le numéro du modèle désigné par chaque abonnement, pas le contenu du pied de page. Un même numéro, c'est un même pied de page ; un abonnement créé par la console reconduit le modèle de celui qu'il prolonge.</p>
+</div>
 {% endif %}
 {% endblock %}
