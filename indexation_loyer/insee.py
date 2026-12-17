@@ -158,7 +158,7 @@ def _nom_local(tag: str) -> str:
 
 
 def recuperer_series(codes: Iterable[str] | None = None, start_period: str | None = "2000-Q1",
-                     config: dict | None = None, api_insee: bool = False) -> list[Observation]:
+                     config: dict | None = None, api_insee: bool = False, timeout: int = 60) -> list[Observation]:
     """Interroge la BDM pour les séries demandées (toutes par défaut).
 
     ``api_insee=True`` bascule sur api.insee.fr/series/BDM avec le jeton de la variable
@@ -179,7 +179,7 @@ def recuperer_series(codes: Iterable[str] | None = None, start_period: str | Non
     url = url_sdmx(idbanks, start_period=start_period, base_url=base)
     log.info("Appel INSEE : %s", url)
     try:
-        contenu = telecharger(url, en_tetes=en_tetes)
+        contenu = telecharger(url, timeout=timeout, en_tetes=en_tetes)
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"INSEE a répondu {e.code} pour {url}") from e
     except urllib.error.URLError as e:

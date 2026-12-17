@@ -17,6 +17,9 @@ data/pieces/
 data/test/
 data/sauvegardes/
 
+# indices relevés depuis la console par « Actualiser » : propres au poste, le dépôt suit indices_insee.csv
+data/indices/indices_insee_local.csv
+
 # jamais de base, de secret ni de pièce de client dans le dépôt, où qu'ils soient posés
 *.sqlite
 *.sqlite-*

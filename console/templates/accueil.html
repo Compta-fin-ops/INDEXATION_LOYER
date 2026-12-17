@@ -6,6 +6,8 @@
 {% if message %}<div class="bandeau succes">{{ message }}</div>{% endif %}
 {% if erreur %}<div class="bandeau erreur">{{ erreur }}</div>{% endif %}
 {% for code, col in collectes.items() if col.message %}<div class="bandeau erreur">Lecture de Pennylane en échec pour <a href="/dossiers/{{ code }}">{{ code }}</a>, le {{ col.horodatage[:10] | date_fr }} à {{ col.horodatage[11:16] }} : {{ col.message | replace('ÉCHEC : ', '') }}. Les lignes de cette société peuvent être fausses.</div>{% endfor %}
+{% if insee and insee.echec %}<div class="bandeau erreur">Relevé des indices INSEE en échec, le {{ insee.quand[:10] | date_fr }} à {{ insee.quand[11:16] }} : {{ insee.message }}. Les indices déjà connus restent en place ; le relevé hebdomadaire les apportera au prochain « Pull ».</div>
+{% elif insee and insee.message and insee.quand[:10] == aujourdhui.isoformat() %}<div class="bandeau succes">Indices INSEE relevés à {{ insee.quand[11:16] }} : {{ insee.message }}.</div>{% endif %}
 
 {{ R.filtres(compte, action, lien, ACTIONS) }}
 

@@ -3,7 +3,8 @@
 {% block contenu %}
 <div class="fil"><a href="/reglages">Paramétrage</a> / Indices</div>
 <h1>Indices et révisions</h1>
-<p class="sous-titre">Les séries INSEE relevées chaque semaine, et les révisions qui en dépendent.</p>
+<p class="sous-titre">Les séries INSEE, et les révisions qui en dépendent. Deux sources : le relevé hebdomadaire du dépôt, reçu par « Pull », et le bouton « Actualiser », qui interroge l'INSEE à la demande.</p>
+{% if insee %}<div class="bandeau {{ 'erreur' if insee.echec else 'succes' }}">Dernier relevé par « Actualiser », le {{ insee.quand[:10] | date_fr }} à {{ insee.quand[11:16] }} : {% if insee.echec %}échec. {{ insee.message }}. Les indices déjà connus restent en place.{% elif insee.message %}{{ insee.message }}.{% else %}aucune valeur nouvelle.{% endif %}</div>{% endif %}
 <div class="tuiles">
 {% for s in series %}
   <div class="tuile"><div class="libelle">{{ s.code }} · {{ s.dernieres[0].periode }}</div><div class="valeur">{{ ('%g' | format(s.dernieres[0].valeur)) | replace('.', ',') }}</div>

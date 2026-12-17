@@ -160,3 +160,45 @@ def test_base_d_une_version_anterieure(tmp_path):
     assert cx.execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()[0] == "2026-12-17"
     creer_app(chemin, date(2027, 3, 1))                      # la date de mise en service ne bouge plus ensuite
     assert db.connecter(chemin).execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()[0] == "2026-12-17"
+
+
+def test_actualiser_releve_aussi_les_indices_insee(tmp_path, indices):
+    """« Actualiser » interroge l'INSEE : les valeurs nouvelles vont dans un fichier local, jamais dans le fichier suivi
+    par le dépôt ; un échec laisse les indices connus en place et se dit."""
+    from console import db, referentiel
+    from console.app import creer_app
+    from tests.outils import client_connecte
+    suivi_avant = indices.read_bytes()
+    obs = lambda t, v, jour="2026-12-18": insee.Observation("ILC", "001532540", t, v, "A", jour, "INSEE_SDMX", jour)
+    reponses = [lambda: [obs(t, v) for t, v in {**ILC, "2026-T4": 139.00}.items()]]
+    app = creer_app(tmp_path / "base.sqlite", AUJ, chemin_indices=indices, releve_insee=lambda: reponses[-1]())
+    c = client_connecte(app, tmp_path / "base.sqlite")
+    c.post("/dossiers", data={"code": "halles", "nom": "SCI des Halles"})
+    c.post("/dossiers/HALLES/baux", data=BAIL)
+    assert "Attendre l&#39;indice ILC 2026 T4" in c.get("/?horizon=180").text
+    assert c.post("/actions/synchroniser", follow_redirects=False).status_code == 303
+    local = referentiel.chemin_indices_locaux(indices)
+    assert indices.read_bytes() == suivi_avant                               # le fichier du dépôt n'est pas touché
+    assert [(o.periode, o.valeur) for o in insee.lire_cache(local)] == [("2026-T4", 139.0)]      # seule la valeur nouvelle
+    page = c.get("/?horizon=180").text
+    assert "En attente de validation bailleur" in page and "Attendre l&#39;indice" not in page    # le loyer révisé est calculé
+    assert "nouveau, ILC 2026 T4 : 139" in c.get("/indices").text
+    cx = db.connecter(tmp_path / "base.sqlite")
+    assert cx.execute("SELECT COUNT(*) FROM historique WHERE action='Indices INSEE relevés'").fetchone()[0] == 1
+    # second relevé, rien de neuf : rien n'est réécrit
+    marque = local.stat().st_mtime_ns
+    c.post("/actions/synchroniser")
+    assert local.stat().st_mtime_ns == marque and "aucune valeur nouvelle" in c.get("/indices").text
+    # INSEE injoignable : message, indices inchangés
+    def panne():
+        raise RuntimeError("Impossible de joindre l'INSEE")
+    reponses.append(panne)
+    assert c.post("/actions/synchroniser", follow_redirects=False).status_code == 303
+    assert "Relevé des indices INSEE en échec" in c.get("/").text and "En attente de validation bailleur" in c.get("/?horizon=180").text
+    # le relevé hebdomadaire apporte ensuite la même valeur par le dépôt, plus récente : c'est elle qui est lue
+    insee.ecrire_cache([obs(t, v, "2026-12-21") for t, v in {**ILC, "2026-T4": 139.00}.items()], indices)
+    lue = next(o for o in referentiel.lire_indices(indices) if o.periode == "2026-T4")
+    assert (lue.valeur, lue.date_extraction) == (139.0, "2026-12-21")
+    # sans fonction de relevé (tests, démonstration), « Actualiser » ne relit que Pennylane
+    sans = creer_app(tmp_path / "autre.sqlite", AUJ, chemin_indices=indices)
+    assert client_connecte(sans, tmp_path / "autre.sqlite").post("/actions/synchroniser", follow_redirects=False).status_code == 303

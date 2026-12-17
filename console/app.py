@@ -76,8 +76,11 @@ ENTETES = {"X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Conte
 
 
 def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None = None,
-              chemin_indices: Path | None = None, stockage: Path | None = None, hotes: set[str] | None = None) -> FastAPI:
-    """`hotes` : noms sous lesquels la console accepte d'être appelée (en-tête Host). Aucun : pas de contrôle (tests)."""
+              chemin_indices: Path | None = None, stockage: Path | None = None, hotes: set[str] | None = None,
+              releve_insee=None) -> FastAPI:
+    """`hotes` : noms sous lesquels la console accepte d'être appelée (en-tête Host). Aucun : pas de contrôle (tests).
+    `releve_insee` : fonction qui interroge l'INSEE et retourne ses observations ; « Actualiser » l'appelle après avoir
+    relu Pennylane. Aucune : « Actualiser » ne relit que Pennylane (tests, démonstration)."""
     stockage = Path(stockage) if stockage else (
         db.RACINE / "data" / "pieces" if str(chemin_db) == ":memory:" else Path(chemin_db).parent / "pieces")
     app = FastAPI(title="Console des loyers", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -249,7 +252,15 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "MODES_FINALISATION": ecriture.MODES_FINALISATION, "EFFET_MODE": ecriture.EFFET_MODE,
                 "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule, "DECISIONS_APPLIQUER": DECISIONS[0],
                 "CONDITIONS": rp.LIBELLE_CONDITIONS, "PAIEMENTS": rp.LIBELLE_PAIEMENT,
-                "environnement": ENV, "collectes": collectes(), **kw}
+                "environnement": ENV, "collectes": collectes(), "insee": etat_insee(), **kw}
+
+    def etat_insee() -> dict | None:
+        """Dernier relevé des indices fait depuis la console : {quand, message, echec}. None s'il n'y en a jamais eu."""
+        r = {x["cle"]: x["valeur"] for x in cx.execute("SELECT cle, valeur FROM reglages WHERE cle IN ('insee_releve', 'insee_message')")}
+        if "insee_releve" not in r:
+            return None
+        message = r.get("insee_message", "")
+        return {"quand": r["insee_releve"], "message": message.replace("ÉCHEC : ", ""), "echec": message.startswith("ÉCHEC")}
 
     def collectes() -> dict[str, dict]:
         """Dernière collecte Pennylane de chaque dossier : date, volumes lus, ou message d'échec."""
@@ -2495,9 +2506,27 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             return RedirectResponse(retour, status_code=303)
         return RedirectResponse(f"/envois/{envoi_id}", status_code=303)
 
+    def relever_insee() -> None:
+        """Relève les indices INSEE et note l'issue dans la base. Un échec ne bloque rien : les indices connus restent."""
+        if releve_insee is None:
+            return
+        quand = datetime.now().isoformat(timespec="seconds")
+        dire = lambda o: f"{o.serie} {o.periode.replace('-', ' ')} : {o.valeur:g}".replace(".", ",")
+        try:
+            r = referentiel.relever_indices(releve_insee, chemin_indices)
+            message = "; ".join([*(f"nouveau, {dire(o)}" for o in r["nouvelles"]), *(f"révisé par l'INSEE, {dire(o)}" for o in r["modifiees"])])
+            if message:
+                referentiel.tracer(cx, "Indices INSEE relevés", message[:900])
+        except Exception as exc:                         # INSEE injoignable, réponse illisible : on le dit, sans rien casser
+            message = f"ÉCHEC : {exc}"[:500]
+        for cle, valeur in (("insee_releve", quand), ("insee_message", message)):
+            cx.execute("INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur", (cle, valeur))
+        cx.commit()
+
     @app.post("/actions/synchroniser")
     def synchroniser(request: Request):
         collecter()                                      # dossiers réels seulement ; le fictif n'est jamais relu
+        relever_insee()
         retour = urllib.parse.urlsplit(request.headers.get("referer") or "").path     # on revient d'où l'on vient
         return RedirectResponse(retour if retour.startswith("/") and not retour.startswith("//") else "/", status_code=303)
 

@@ -18,7 +18,7 @@
   </nav>
   <div class="entete-droite">
     <span>Situation au {{ aujourdhui | date_fr }}{% if derniere_synchro %} · collecte du {{ derniere_synchro[:10] | date_fr }} à {{ derniere_synchro[11:16] }}{% endif %}</span>
-    {% if utilisateur.role != 'lecture' %}<form method="post" action="/actions/synchroniser"><button type="submit" title="Relire Pennylane pour toutes les sociétés raccordées">Actualiser</button></form>{% endif %}
+    {% if utilisateur.role != 'lecture' %}<form method="post" action="/actions/synchroniser"><button type="submit" title="Relire Pennylane pour toutes les sociétés raccordées, puis les indices de l'INSEE">Actualiser</button></form>{% endif %}
     <a href="/compte" class="{{ 'fort' if page == 'compte' }}" title="Mon compte : {{ utilisateur.role }}">{{ utilisateur.nom }}</a>
     <form method="post" action="/deconnexion"><button type="submit">Se déconnecter</button></form>
   </div>{% endif %}

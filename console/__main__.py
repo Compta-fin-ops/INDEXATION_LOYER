@@ -81,8 +81,11 @@ def main(argv: list[str] | None = None) -> int:
         if db.connecter(args.base).execute("SELECT COUNT(*) AS n FROM utilisateurs").fetchone()["n"] == 0:
             print("Aucun compte : créer le premier avec  python -m console utilisateur creer", file=sys.stderr)
         import uvicorn
+        from indexation_loyer import insee
         from .app import creer_app
-        uvicorn.run(creer_app(args.base, hotes=hotes), host=args.hote, port=args.port,
+        # « Actualiser » relit Pennylane, puis les indices INSEE (vingt secondes d'attente au plus)
+        releve = lambda: insee.recuperer_series(timeout=20)
+        uvicorn.run(creer_app(args.base, hotes=hotes, releve_insee=releve), host=args.hote, port=args.port,
                     **({"ssl_certfile": args.certificat, "ssl_keyfile": args.cle} if tls else {}))
         return 0
     cx = db.connecter(args.base)

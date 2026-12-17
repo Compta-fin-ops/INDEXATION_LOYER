@@ -262,6 +262,24 @@ toutes les pages, a ses propres sessions, et simule toute création d'abonnement
 Pennylane depuis une base de test, même écriture activée et jeton présent. Détail dans
 [installation.md](installation.md).
 
+### Mettre à jour les indices INSEE
+
+Deux voies, qui se complètent :
+
+| Voie | Quand | Où vont les valeurs |
+|---|---|---|
+| Relevé hebdomadaire du dépôt | Chaque lundi, sans intervention ; le poste le reçoit par « Fetch origin » puis « Pull » | `data/indices/indices_insee.csv`, suivi par Git, sur la branche de travail et sur `production` |
+| Bouton « Actualiser » | À la demande : après avoir relu Pennylane, la console interroge l'INSEE (vingt secondes d'attente au plus) | `data/indices/indices_insee_local.csv`, propre au poste, ignoré par Git |
+
+« Actualiser » ne touche jamais au fichier suivi : GitHub Desktop ne voit aucune modification locale et le « Pull »
+suivant passe sans conflit. La console lit les deux fichiers et retient, pour chaque trimestre, la valeur relevée
+le plus récemment. Seules les valeurs nouvelles ou révisées par l'INSEE sont écrites ; un relevé sans nouveauté
+n'écrit rien. Si l'INSEE ne répond pas, les indices connus restent en place et « À faire » le signale. L'issue du
+dernier relevé se lit sur la page « Indices » du paramétrage ; chaque valeur nouvelle est tracée dans l'historique.
+
+Dès qu'un indice attendu arrive, par l'une ou l'autre voie, les loyers révisés sont calculés et les lignes
+concernées passent de « Indice attendu » à « À valider ».
+
 ### Sauvegarder
 
 La base est désormais la source de vérité. `python -m console sauvegarder` en fait une copie horodatée dans

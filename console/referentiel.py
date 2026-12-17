@@ -63,15 +63,47 @@ def utilisateur() -> str:
     return auteur_courant.get() or os.environ.get("CONSOLE_UTILISATEUR", "").strip() or "poste local"
 
 
+def chemin_indices_locaux(chemin: Path | None = None) -> Path:
+    """Indices relevés depuis la console, à côté du cache du dépôt. Fichier ignoré par Git : le bouton « Actualiser »
+    ne touche jamais au fichier suivi, que le relevé hebdomadaire met à jour et que le poste reçoit par « Pull »."""
+    return Path(chemin or insee.CHEMIN_CACHE).with_name("indices_insee_local.csv")
+
+
 def lire_indices(chemin: Path | None = None) -> list[insee.Observation]:
-    """Indices INSEE du cache du dépôt, relus seulement quand le fichier change."""
+    """Indices INSEE : le cache du dépôt, complété par les valeurs relevées depuis la console quand elles sont plus
+    récentes. Relus seulement quand l'un des deux fichiers change."""
     chemin = Path(chemin or insee.CHEMIN_CACHE)
-    etat = chemin.stat() if chemin.exists() else None
-    marque = (etat.st_mtime_ns, etat.st_size) if etat else None          # un fichier réécrit dans la même seconde change de taille
+    local = chemin_indices_locaux(chemin)
+
+    def marque(f: Path):
+        etat = f.stat() if f.exists() else None
+        return (etat.st_mtime_ns, etat.st_size) if etat else None     # un fichier réécrit dans la même seconde change de taille
+
+    marques = (marque(chemin), marque(local))
     cle = str(chemin)
-    if _cache_indices.get(cle, (None,))[0] != marque:
-        _cache_indices[cle] = (marque, insee.lire_cache(chemin))
+    if _cache_indices.get(cle, (None,))[0] != marques:
+        par_cle = {o.cle: o for o in insee.lire_cache(chemin)}
+        for o in insee.lire_cache(local):
+            suivi = par_cle.get(o.cle)
+            if suivi is None or o.date_extraction > suivi.date_extraction:
+                par_cle[o.cle] = o
+        _cache_indices[cle] = (marques, list(par_cle.values()))
     return _cache_indices[cle][1]
+
+
+def relever_indices(recuperer, chemin: Path | None = None) -> dict:
+    """Interroge l'INSEE par `recuperer()` et range ce qui est nouveau dans le fichier local. Rien n'est écrit si rien
+    n'a changé. Retourne {"nouvelles": valeurs inconnues jusque-là, "modifiees": valeurs révisées par l'INSEE}."""
+    connues = {o.cle: o.valeur for o in lire_indices(chemin)}
+    recues = list(recuperer())
+    if not recues:
+        raise RuntimeError("l'INSEE n'a renvoyé aucune valeur")
+    nouvelles = [o for o in recues if o.cle not in connues]
+    modifiees = [o for o in recues if o.cle in connues and connues[o.cle] != o.valeur]
+    if nouvelles or modifiees:
+        local = chemin_indices_locaux(chemin)
+        insee.ecrire_cache(insee.fusionner(insee.lire_cache(local), nouvelles + modifiees), local)
+    return {"nouvelles": nouvelles, "modifiees": modifiees}
 
 
 def _d(v) -> date | None:
