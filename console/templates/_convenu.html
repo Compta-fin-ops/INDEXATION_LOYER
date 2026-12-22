@@ -1,0 +1,16 @@
+{# Loyer convenu : point annuel (reconduire, nouveau montant). Sert à la fiche du bail et à « À faire ». #}
+{% macro nb(x) %}{{ ('%.2f' | format(x)) | replace('.', ',') }}{% endmacro %}
+{% macro point(b, c, n, revue, depuis, retour) %}
+  <form method="post" action="/baux/{{ b.id }}/convenu" class="volet">
+    <input type="hidden" name="retour" value="{{ retour }}">
+    <div class="petit"><span class="fort">{{ b.code }} {{ b.locataire }}</span> · {{ c.loyer | eur2 }} par an, {{ c.motif_lisible | lower }}</div>
+    <label>Décision<select name="acte"><option value="reconduire">Reconduire le loyer actuel</option><option value="nouveau">Nouveau montant</option></select></label>
+    <label>Nouveau loyer HT par échéance, si changement<input type="text" name="loyer" inputmode="decimal" placeholder="{{ nb(c.loyer / n) }}"></label>
+    <label>Nouvelles charges HT par échéance, si changement<input type="text" name="charges" inputmode="decimal" placeholder="{{ nb(c.charges / n) }}"></label>
+    <label>Nouveau montant à compter du<input type="date" name="depuis" value="{{ depuis.isoformat() }}"></label>
+    <label>Prochain point le<input type="date" name="revue" value="{{ revue.isoformat() }}" required></label>
+    <label>Commentaire<input type="text" name="commentaire" maxlength="300" placeholder="Vu avec le gérant le…"></label>
+    <button type="submit" class="principal">Enregistrer</button>
+    <div class="discret petit">Pour revenir au loyer du bail : <a href="/baux/{{ b.id }}#convenu">fiche du bail</a>. Rien ne part vers Pennylane.</div>
+  </form>
+{% endmacro %}

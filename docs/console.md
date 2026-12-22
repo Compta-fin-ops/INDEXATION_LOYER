@@ -82,6 +82,42 @@ fixe repris en cours, porter le loyer actuel dans « Loyer initial annuel HT » 
 abonnement existant sans terme n'est pas signalé pour un bail à loyer fixe : il n'a pas de date de révision à
 dépasser.
 
+### Loyer convenu : pas de bail, ou un bail qui ne correspond pas
+
+Quand le loyer facturé n'est pas celui du bail, ou qu'aucun bail n'est écrit, le cabinet peut **retenir le loyer
+facturé** comme référence. Les paramètres du bail ne sont pas modifiés : le loyer convenu les recouvre, et y mettre fin
+suffit à les retrouver.
+
+| Situation | Où |
+|---|---|
+| Abonnement sans bail | « Suivre sans bail », sur l'écart « Abonnement sans bail » ou l'onglet « Baux » de la société. La fiche est créée depuis l'abonnement ; la TVA est à choisir si ses lignes n'ont pas été lues |
+| Bail sans rapport avec le facturé, ou pas à jour | « Retenir le loyer facturé », sur l'écart de montant ou la carte « Loyer convenu » de la fiche du bail |
+
+Un motif est obligatoire : pas de bail écrit, bail à mettre à jour, accord différent avec le bailleur. La date et
+l'utilisateur sont enregistrés, et l'historique complet reste dans le journal de la société.
+
+| Contrôle | Avec un loyer convenu |
+|---|---|
+| Révision non répercutée, rappel, indice attendu, courrier de révision, bornage à la révision | Suspendus |
+| Montant facturé, contre le loyer convenu ; échéance non facturée, doublon, abonnement terminé, sortie, TVA | Actifs |
+| Écart avec le loyer du bail | Information, sans alerte : tableau « Loyers convenus, hors bail » du contrôle Pennylane, feuille « Loyers convenus » de l'Excel « Situation des loyers » |
+
+Le PDF remis au gérant écrit « loyer convenu, hors indexation », sans l'écart en euros. Le réajustement du dépôt de
+garantie est suspendu lui aussi.
+
+**Le point annuel.** À chaque loyer convenu, une date de point, douze mois plus tard par défaut (36 au plus). La ligne
+« Faire le point » apparaît dans « À faire » 45 jours avant, en orange :
+
+- **Reconduire** : même montant, point repoussé d'un an.
+- **Nouveau montant** : loyer et charges par échéance, à compter d'une date. Jusque-là, l'ancien montant reste la référence.
+- **Revenir au bail**, depuis la fiche : le bail repart d'un loyer et d'un indice donnés, sans réclamer le passé ; ou du
+  loyer calculé du bail, avec les révisions passées et leur rappel.
+
+L'abonnement proposé est de douze mois, avec les lignes et la mention de l'abonnement existant. Une période qui commence
+à la date du point, ou après, attend que ce point soit fait. Si la mention reprise parle d'indexation, la page de création
+le signale. Un abonnement sans terme n'est pas signalé : pour passer à un abonnement annuel, l'arrêter dans Pennylane, que
+la console ne modifie jamais. La console ne dit rien de la portée juridique d'un loyer convenu.
+
 ### Dépôt de garantie
 
 Quatre champs facultatifs sur le bail, carte « Dépôt de garantie » du formulaire :

@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% import "_ecart.html" as E with context %}
+{% extends "base.html" %}{% import "_ecart.html" as E with context %}{% import "_convenu.html" as C with context %}
 {% block titre %}{{ sit.bail.code }} {{ sit.bail.locataire }} · Console des loyers{% endblock %}
 {% block contenu %}
 <div class="fil"><a href="/societes">Sociétés</a> / <a href="/dossiers/{{ a.dossier.code }}">{{ a.dossier.nom }}</a> / {{ sit.bail.code }}</div>
@@ -24,21 +24,27 @@
   </div>
   {% elif sit.bail.archive %}<p class="discret" style="margin: 0">Bail archivé : rien à faire. Il n'est plus réindexé ni contrôlé.</p>
   {% else %}<p class="discret" style="margin: 0">Société archivée : consultation seule.</p>{% endif %}
-  {% if sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list %}<p class="petit" style="margin: 10px 0 0">{{ sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list | length }} écart(s) de facturation à traiter : <a href="#ecarts">voir le détail</a>.</p>{% endif %}
+  {% if sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list %}<p class="petit" style="margin: 10px 0 0">{{ sit.ecarts | rejectattr('gravite', 'equalto', 'info') | list | length }} point(s) à traiter : <a href="#ecarts">voir le détail</a>.</p>{% endif %}
 </div>
 <div class="deux">
   <div class="carte">
-    <h2>Loyer attendu{{ ', calculé par la console' if sit.bail.calcule else ', valeurs importées' }}</h2>
+    <h2>{% if sit.bail.convenu %}Loyer attendu : loyer convenu{% else %}Loyer attendu{{ ', calculé par la console' if sit.bail.calcule else ', valeurs importées' }}{% endif %}</h2>
     <dl class="fiche">
       <dt>Prise d'effet</dt><dd>{{ sit.bail.date_effet | date_fr }}</dd>
       <dt>Loyer initial annuel</dt><dd>{{ sit.bail.loyer_initial_annuel | eur2 }}</dd>
       <dt>Loyer en vigueur annuel</dt><dd>{{ sit.bail.loyer_attendu_annuel | eur2 }}</dd>
       <dt>Charges annuelles</dt><dd>{{ sit.bail.charges_annuelles | eur2 }}</dd>
       <dt>Par échéance, {{ sit.bail.periodicite | lower }}</dt><dd>{{ (sit.attendu_annuel / n) | eur2 }} HT</dd>
+      {% if sit.bail.convenu %}{% set k = sit.bail.convenu %}
+      {% if sit.bail.autres_annuels %}<dt>Autres lignes annuelles</dt><dd>{{ sit.bail.autres_annuels | eur2 }}</dd>{% endif %}
+      <dt>Motif</dt><dd>{{ k.motif_lisible }}</dd>
+      {% if k.loyer_bail is not none %}<dt>Loyer du bail, pour mémoire</dt><dd>{{ k.loyer_bail | eur2 }}{% if k.ecart_bail and k.ecart_bail | abs > 1 %} <span class="discret">: {{ k.ecart_bail | abs | eur2 }} par an {{ 'non facturés' if k.ecart_bail > 0 else 'facturés en plus' }}</span>{% endif %}</dd>{% endif %}
+      {% else %}
       <dt>Indice</dt><dd>{{ sit.bail.indice }}{% if sit.bail.calcule %}, départ {{ sit.bail.trimestre_base }}, {{ sit.bail.methode | lower }}, {{ 'révision annuelle' if sit.bail.periodicite_revision_ans == 1 else 'révision tous les ' ~ sit.bail.periodicite_revision_ans ~ ' ans' }}{% if sit.bail.plafond_annuel_pct is not none %}, plafond {{ ('%g' | format(sit.bail.plafond_annuel_pct)) | replace('.', ',') }} % par révision{% endif %}{% endif %}</dd>
       <dt>Dernière révision</dt><dd>{{ sit.bail.date_derniere_revision | date_fr }} · {{ sit.bail.statut_revision }}</dd>
       <dt>Prochaine révision</dt><dd>{{ sit.bail.date_prochaine_revision | date_fr }}</dd>
       <dt>Loyer après cette révision</dt><dd>{% if sit.bail.loyer_prochain_annuel is not none %}{{ sit.bail.loyer_prochain_annuel | eur2 }} par an{% else %}<span class="discret">inconnu, indice non publié</span>{% endif %}</dd>
+      {% endif %}
       <dt>Terme du bail</dt><dd>{{ sit.bail.date_fin | date_fr }}{% if sit.bail.date_sortie %} · sortie le {{ sit.bail.date_sortie | date_fr }}{% endif %}</dd>
     </dl>
     {% if sit.bail.reprise_date %}<p class="petit" style="margin: 12px 0 0"><span class="pastille neutre">Bail repris en cours</span> Loyer de {{ sit.bail.reprise_loyer_annuel | eur2 }} constaté au {{ sit.bail.reprise_date | date_fr }}, indice {{ sit.bail.reprise_trimestre }}. Les révisions antérieures ne sont pas recalculées.</p>{% endif %}
@@ -64,6 +70,40 @@
     {% if sit.suivant %}<p class="petit" style="margin-bottom: 0"><span class="pastille ok">Période suivante créée</span> n° {{ sit.suivant.id }}, à partir du {{ sit.suivant.debut | date_fr }}, {{ sit.suivant.montant_ht | eur2 }} par occurrence.</p>{% endif %}
   </div>
 </div>
+{% if convenu %}{% set k = convenu.c %}{% set f = convenu.facture %}
+<div class="carte" id="convenu">
+  <h2>Loyer convenu{% if k %} <span class="pastille {{ 'a_traiter' if convenu.point else 'info' }}">{{ 'Point à faire pour le ' ~ (k.revue | date_fr) if convenu.point else 'Hors indexation' }}</span>{% endif %}</h2>
+  {% if k %}
+  <p class="petit" style="margin-top: 0">{{ k.motif_lisible }}. Loyer de <span class="fort">{{ k.loyer | eur2 }}</span> par an HT{% if k.charges %}, charges {{ k.charges | eur2 }}{% endif %}{% if k.autres %}, autres lignes {{ k.autres | eur2 }}{% endif %}, depuis le {{ k.depuis | date_fr }}, retenu par {{ k.auteur or 'auteur inconnu' }}. Prochain point le {{ k.revue | date_fr }}.{% if k.commentaire %} <span class="discret">« {{ k.commentaire }} »</span>{% endif %}
+    {% if k.a_venir %}<br><span class="pastille info">À venir</span> {{ k.a_venir.loyer | eur2 }} par an à compter du {{ k.a_venir.depuis | date_fr }}.{% endif %}</p>
+  <p class="petit discret">La facturation est contrôlée contre ce montant. Les révisions du bail, ses indices et ses rappels sont suspendus ; ses paramètres sont conservés.</p>
+  <details class="replie"{{ ' open' if convenu.point }}><summary>Faire le point : reconduire ou nouveau montant</summary><div class="convenu-forme">{{ C.point(sit.bail, k, convenu.n, convenu.revue, convenu.depuis_nouveau, '/baux/' ~ sit.bail.id) }}</div></details>
+  <details class="replie"><summary>Revenir au bail</summary><div class="convenu-forme">
+    <form method="post" action="/baux/{{ sit.bail.id }}/convenu/fin" class="volet">
+      {% if convenu.indexable %}
+      <label>Repartir de<select name="base"><option value="reprise">Un loyer et un indice donnés, ci-dessous</option><option value="bail">Le loyer calculé du bail{% if k.loyer_bail is not none %}, {{ k.loyer_bail | eur2 }}{% endif %}</option></select></label>
+      <label>Date de reprise<input type="date" name="reprise_date" value="{{ convenu.reprise_date }}" max="{{ aujourdhui.isoformat() }}"></label>
+      <label>Loyer annuel HT à cette date<input type="text" name="reprise_loyer_annuel" inputmode="decimal" value="{{ C.nb(k.loyer) }}"></label>
+      <label>Trimestre de l'indice à cette date<input type="text" name="reprise_trimestre" value="{{ convenu.reprise_trimestre }}" placeholder="2025-T4"></label>
+      <button type="submit">Revenir au bail</button>
+      <div class="discret petit">La prochaine révision repartira de ce loyer et de cet indice, sans réclamer le passé. « Le loyer calculé du bail » remet en jeu les révisions passées et leur rappel.</div>
+      {% else %}<div class="petit">Cette fiche n'a pas de clause d'indexation. Une fois le bail signé, saisir d'abord ses conditions par <a href="/baux/{{ sit.bail.id }}/modifier">Modifier le bail</a>, puis revenir ici.</div>
+      <input type="hidden" name="base" value="bail"><button type="submit">Revenir au loyer fixe de la fiche</button>{% endif %}
+    </form></div></details>
+  {% elif f %}
+  <p class="petit" style="margin-top: 0">Le bail ne correspond pas à ce qui est facturé, ou n'est pas à jour ? Retenir le loyer facturé comme référence : <span class="fort">{{ f.loyer | eur2 }}</span> par an HT{% if f.charges %}, charges {{ f.charges | eur2 }}{% endif %}{% if f.autres %}, autres lignes {{ f.autres | eur2 }}{% endif %}, facturation {{ f.periodicite | lower }}. Les paramètres du bail sont conservés.</p>
+  <details class="replie"><summary>Retenir le loyer facturé</summary><div class="convenu-forme">
+    <form method="post" action="/baux/{{ sit.bail.id }}/convenu" class="volet">
+      <input type="hidden" name="acte" value="retenir"><input type="hidden" name="total" value="{{ '%.2f' | format(f.total) }}">
+      <label>Motif<select name="motif" required><option value="">Choisir…</option>{% for m, l in MOTIFS_CONVENU.items() %}<option value="{{ m }}">{{ l }}</option>{% endfor %}</select></label>
+      <label>Prochain point le<input type="date" name="revue" value="{{ convenu.revue.isoformat() }}" required></label>
+      <label>Commentaire<input type="text" name="commentaire" maxlength="300" placeholder="Accord du…, avenant à signer…"></label>
+      <button type="submit" class="principal">Retenir ce loyer</button>
+      <div class="discret petit">Votre nom est enregistré. Plus de révision ni de rappel tant que ce loyer est retenu ; tout écart avec ce montant sera signalé.</div>
+    </form></div></details>
+  {% else %}<p class="discret" style="margin: 0">Aucun abonnement lu dans Pennylane : il n'y a pas encore de loyer facturé à retenir.</p>{% endif %}
+</div>
+{% endif %}
 {% if depot or not sit.bail.archive %}
 <div class="carte" id="depot">
   <h2>Dépôt de garantie</h2>
@@ -94,7 +134,8 @@
 {% if sit.bail.calcule %}
 <div class="carte" id="revisions">
   <h2>Révisions</h2>
-  {% if sit.bail.indice == 'Sans indexation' %}<p style="margin-top: 0"><span class="pastille info">Loyer fixe</span> Ce bail ne prévoit aucune indexation : son loyer n'est jamais révisé. L'abonnement Pennylane se renouvelle chaque année, pour douze mois, au même loyer.</p>{% endif %}
+  {% if sit.bail.convenu %}<p style="margin-top: 0"><span class="pastille info">Suspendues</span> Un loyer convenu remplace celui du bail. Ce tableau montre ce que donnerait le bail, pour mémoire : rien n'est à valider.</p>
+  {% elif sit.bail.indice == 'Sans indexation' %}<p style="margin-top: 0"><span class="pastille info">Loyer fixe</span> Ce bail ne prévoit aucune indexation : son loyer n'est jamais révisé. L'abonnement Pennylane se renouvelle chaque année, pour douze mois, au même loyer.</p>{% endif %}
   <div class="defile"><table class="revisions">
     <thead><tr><th>N°</th><th>Date</th><th>Indice</th><th class="num">Coefficient</th><th class="num">Loyer avant</th><th class="num">Loyer retenu</th><th>État</th><th>Décision et validation du bailleur</th><th>Courrier, envoyé le</th></tr></thead>
     <tbody>
@@ -111,9 +152,10 @@
       <td><span class="pastille {{ 'info' if l.statut.startswith('❄') else 'bloquant' if l.statut.startswith('⚠') else 'ok' if l.loyer_retenu is not none else 'neutre' }}">{{ l.statut | replace('✔ ', '') | replace('⚠ ', '') | replace('❄ ', '') }}</span></td>
       <td class="petit">{% if d.valide_le %}<span class="pastille {{ 'info' if l.statut.startswith('❄') else 'ok' }}">{{ d.decision }}</span> validée le {{ d.valide_le | date_fr }}, saisie par {{ d.valide_par or 'auteur inconnu' }}{% if d.commentaire %}<div class="discret">{{ d.commentaire }}</div>{% endif %}
         {% elif l.echeance.date_revision < VALIDATION_DEPUIS %}<span class="discret">réputée validée</span>
+        {% elif sit.bail.convenu %}<span class="discret">suspendue</span>
         {% elif l.loyer_retenu is not none %}<span class="pastille a_traiter">En attente de validation</span>
         {% else %}<span class="discret">après l'indice</span>{% endif %}
-        {% if not sit.bail.archive %}<details class="agir" style="margin-left: 6px"><summary style="padding: 3px 9px; font-size: 12.5px">{{ 'Modifier' if d.valide_le else 'Valider' }}</summary>
+        {% if not sit.bail.archive and not sit.bail.convenu %}<details class="agir" style="margin-left: 6px"><summary style="padding: 3px 9px; font-size: 12.5px">{{ 'Modifier' if d.valide_le else 'Valider' }}</summary>
           <form method="post" action="/baux/{{ sit.bail.id }}/validation" class="volet">
             <input type="hidden" name="date_revision" value="{{ l.echeance.date_revision.isoformat() }}"><input type="hidden" name="retour" value="/baux/{{ sit.bail.id }}">
             <label>Décision du bailleur<select name="decision">{% for x in DECISIONS %}<option{{ ' selected' if l.decision == x }}>{{ x }}</option>{% endfor %}</select></label>
@@ -121,7 +163,7 @@
             <label>Commentaire : par qui, par quel canal<input type="text" name="commentaire" value="{{ d.commentaire or '' }}" required maxlength="300"></label>
             <button type="submit" class="principal">Valider</button>
           </form></details>{% endif %}</td>
-      <td class="petit">{% if l.loyer_precedent is not none and l.statut != 'À venir' %}<a href="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}/courrier.pdf">PDF</a>
+      <td class="petit">{% if l.loyer_precedent is not none and l.statut != 'À venir' and not sit.bail.convenu %}<a href="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}/courrier.pdf">PDF</a>
         {% if not sit.bail.archive %}<form method="post" action="/baux/{{ sit.bail.id }}/revisions/{{ l.echeance.numero }}" class="decision" style="margin-top: 4px">
           <input type="date" name="courrier_le" value="{{ d.courrier_le or '' }}" aria-label="Courrier envoyé le" title="Courrier envoyé le">
           <button type="submit" title="Enregistrer la date d'envoi du courrier">OK</button></form>{% elif d.courrier_le %} envoyé le {{ d.courrier_le | date_fr }}{% endif %}

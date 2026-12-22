@@ -81,6 +81,22 @@ CREATE TABLE IF NOT EXISTS decisions (             -- décision du bailleur sur 
     valide_par TEXT DEFAULT '',
     PRIMARY KEY (bail_id, numero)
 );
+CREATE TABLE IF NOT EXISTS loyers_convenus (       -- loyer retenu à la place de celui du bail ; une ligne se clôt, ne s'efface pas
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bail_id INTEGER NOT NULL REFERENCES baux(id) ON DELETE CASCADE,
+    loyer REAL NOT NULL,                             -- annuel, HT et hors charges
+    charges REAL NOT NULL DEFAULT 0,
+    autres REAL NOT NULL DEFAULT 0,                  -- autres lignes de l'abonnement, recopiées telles quelles
+    periodicite TEXT NOT NULL,
+    motif TEXT NOT NULL,
+    commentaire TEXT DEFAULT '',
+    depuis TEXT NOT NULL,
+    revue TEXT NOT NULL,                             -- date du prochain point
+    auteur TEXT DEFAULT '',
+    horodatage TEXT,
+    clos_le TEXT,
+    clos_par TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS pieces (                -- bail signé, avenants, courriers ; le fichier est sur disque
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bail_id INTEGER NOT NULL REFERENCES baux(id) ON DELETE RESTRICT,

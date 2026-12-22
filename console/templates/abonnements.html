@@ -133,7 +133,7 @@
     <tbody>
     {% for s in plus_tard %}
     <tr><td class="fort">{{ s.date | date_fr }}</td><td>{{ bail(s.bail, s.dossier) }}</td>
-      <td class="petit">{% if s.etat == 'a_valider' %}<span class="pastille a_traiter">Validation du bailleur</span>{% elif s.etat == 'attente' %}<span class="pastille neutre">Indice</span><div class="discret">{{ s.r.indice | replace('-', ' ') }}</div>{% else %}<span class="pastille neutre">Terme</span><div class="discret">{{ s.sit.courant.fin | date_fr }}</div>{% endif %}</td>
+      <td class="petit">{% if s.etat == 'point' %}<span class="pastille a_traiter">Point annuel</span>{% elif s.etat == 'a_valider' %}<span class="pastille a_traiter">Validation du bailleur</span>{% elif s.etat == 'attente' %}<span class="pastille neutre">Indice</span><div class="discret">{{ s.r.indice | replace('-', ' ') }}</div>{% else %}<span class="pastille neutre">Terme</span><div class="discret">{{ s.sit.courant.fin | date_fr }}</div>{% endif %}</td>
       <td class="pourquoi">{{ s.texte }}</td>
       <td class="petit">{% if s.lien %}<a class="fort" href="{{ s.lien }}">{{ s.bouton }}</a>{% endif %}</td></tr>
     {% endfor %}

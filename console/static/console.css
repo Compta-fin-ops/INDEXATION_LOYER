@@ -233,3 +233,11 @@ td.action .pourquoi { white-space: normal; display: block; max-width: 260px; mar
 .carte-societe .liens { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--trait); padding-top: 10px; }
 .carte-societe .liens a { padding: 4px 10px; border-radius: 99px; background: var(--marque-doux); font-size: 12.5px; font-weight: 600; }
 .carte-societe .etat { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* v0.36 : loyer convenu */
+.convenu-forme .volet { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
+.convenu-forme .volet label { display: grid; gap: 3px; font-size: 12px; color: var(--discret); font-weight: 600; }
+.convenu-forme .volet input, .convenu-forme .volet select { width: 100%; }
+.convenu-forme .volet > div { grid-column: 1 / -1; }
+.convenu-forme .volet button { justify-self: start; }
+#convenu details + details { margin-top: 10px; }

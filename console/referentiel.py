@@ -441,6 +441,23 @@ def enregistrer_bail(cx: sqlite3.Connection, dossier: str, valeurs: dict, bail_i
     return bail_id
 
 
+def renumeroter_decisions(cx: sqlite3.Connection, avant: dict, apres: dict, indices: dict, aujourdhui: date) -> None:
+    """Les décisions se rangent par numéro de révision. Quand le calendrier du bail change, le même numéro désigne une
+    autre année : chaque décision suit sa date. Celle dont la date n'existe plus garde un repère négatif tiré d'elle."""
+    lignes = [dict(r) for r in cx.execute("SELECT * FROM decisions WHERE bail_id=?", (avant["id"],))]
+    if not lignes:
+        return
+    def calendrier(b: dict) -> list:
+        return reviser(b, indices, {}, aujourdhui)[1] if b.get("calcule") and b.get("date_effet") else []
+    dates = {l.echeance.numero: l.echeance.date_revision for l in calendrier(avant)}
+    numeros = {l.echeance.date_revision: l.echeance.numero for l in calendrier(apres)}
+    cx.execute("DELETE FROM decisions WHERE bail_id=?", (avant["id"],))
+    for l in lignes:
+        d = date.fromordinal(-l["numero"]) if l["numero"] < 0 else dates.get(l["numero"])
+        l["numero"] = numeros.get(d, -d.toordinal()) if d else l["numero"]
+        cx.execute(f"INSERT OR IGNORE INTO decisions ({', '.join(l)}) VALUES ({', '.join('?' * len(l))})", list(l.values()))
+
+
 def enregistrer_decision(cx: sqlite3.Connection, bail: dict, numero: int, decision: str, commentaire: str = "",
                          courrier_le: str | None = None, valide_le: str | None = None) -> None:
     """Décision du bailleur sur une révision. `valide_le` : date de sa validation, saisie par l'utilisateur courant ;

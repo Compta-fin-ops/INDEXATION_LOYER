@@ -29,7 +29,7 @@ from fastapi.templating import Jinja2Templates
 from indexation_loyer import calcul
 from indexation_loyer.baux import DECISIONS, INDICES, INDICES_BAIL, METHODES, PERIODICITES_FACTURATION, SANS_INDEXATION, TYPES_BAIL, est_gel
 
-from . import (__version__, comptes, db, depot, ecriture, editions, garantie, import_tableur, jetons, pieces, projection,
+from . import (__version__, comptes, convenu, db, depot, ecriture, editions, garantie, import_tableur, jetons, pieces, projection,
                rapprochement as rp, referentiel, simulation)
 
 ICI = Path(__file__).resolve().parent
@@ -46,8 +46,9 @@ TYPES = {
     "INDICE_ATTENDU": "Indice attendu", "GEL": "Révision gelée", "FIN_BAIL": "Terme du bail", "DEMARRAGE": "Abonnement programmé",
     "CONTINUITE": "Enchaînement des abonnements", "MONTANT_SUIVANT": "Montant de l'abonnement suivant",
     "APRES_SORTIE": "Abonnement après la sortie", "CLIENT": "Client Pennylane", "TVA": "Taux de TVA", "MODE": "Mode de finalisation",
+    "LOYER_CONVENU": "Loyer convenu, hors bail", "POINT_ANNUEL": "Point annuel sur un loyer convenu",
 }
-SUIVI_LOCATAIRE = ("DEPOT",)                # écarts qui relèvent du suivi du locataire, pas de la concordance avec Pennylane
+SUIVI_LOCATAIRE = ("POINT_ANNUEL", "LOYER_CONVENU", "DEPOT")      # écarts qui relèvent du suivi du locataire, pas de la concordance avec Pennylane
 
 
 def _eur(x, decimales: int = 0) -> str:
@@ -100,6 +101,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         cx.commit()
     VALIDATION_DEPUIS = date.fromisoformat(cx.execute("SELECT valeur FROM reglages WHERE cle='validation_depuis'").fetchone()["valeur"])
     CONTROLE_VALIDATION = "Révision validée par le bailleur"
+    CONTROLE_POINT = "Point annuel fait sur le loyer convenu"
 
     verrous: dict = {}
 
@@ -249,7 +251,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         simule = est_simule()
         return {"request": request, "version": __version__, "aujourdhui": jour(), "TYPES": TYPES,
                 "utilisateur": getattr(request.state, "utilisateur", None), "ROLES": comptes.LIBELLES_ROLE,
-                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "MODES_FINALISATION": ecriture.MODES_FINALISATION, "EFFET_MODE": ecriture.EFFET_MODE,
+                "STATUTS": STATUTS_ABONNEMENT, "MODES": MODES, "MODES_FINALISATION": ecriture.MODES_FINALISATION, "MOTIFS_CONVENU": convenu.MOTIFS, "EFFET_MODE": ecriture.EFFET_MODE,
                 "GRAVITE": rp.LIBELLE_GRAVITE, "derniere_synchro": derniere["h"], "simule": simule, "DECISIONS_APPLIQUER": DECISIONS[0],
                 "CONDITIONS": rp.LIBELLE_CONDITIONS, "PAIEMENTS": rp.LIBELLE_PAIEMENT,
                 "environnement": ENV, "collectes": collectes(), "insee": etat_insee(), **kw}
@@ -1040,6 +1042,22 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                   f"La révision du {_date_fr(d)} n'est pas encore validée par le bailleur : la valider d'abord, "
                                   "depuis « À faire » ou l'onglet « Révisions » de la société.")]
 
+    def controles_convenu(b: dict, prop: dict) -> list:
+        """Loyer convenu : une période qui commence à la date du point, ou après, attend que ce point soit fait."""
+        c = b.get("convenu")
+        if not c:
+            return []
+        fait = prop["debut"] < c["revue"]
+        sortie = [ecriture.Controle(CONTROLE_POINT, fait, f"Prochain point le {_date_fr(c['revue'])}." if fait else
+                                    f"La période commence le {_date_fr(prop['debut'])}, et le point sur le loyer convenu est prévu pour le "
+                                    f"{_date_fr(c['revue'])} : le faire d'abord, depuis « À faire » ou la fiche du bail.")]
+        mention = prop["corps"]["customer_invoice_data"].get("special_mention") or ""
+        if re.search(r"r[ée]-?indexation|r[ée]vision|index[ée]", mention, re.I):
+            sortie.append(ecriture.Controle("Mention de la facture à relire", False, "La mention reprise de l'abonnement existant parle "
+                                            "d'indexation, alors que le loyer est convenu hors indexation. À corriger sur le brouillon dans "
+                                            "Pennylane si elle ne convient plus.", bloquant=False))
+        return sortie
+
     def page_bail_form(request: Request, dossier: dict, b: dict, erreurs: list[str], bail_id: int | None, statut: int = 200,
                        avertissement: str | None = None):
         clients = depot.clients_du_dossier(cx, dossier["code"])
@@ -1128,6 +1146,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                            "numérotation des révisions. Remettre d'abord ces révisions sur « Appliquer », modifier, puis ressaisir les gels.")
         if erreurs:
             return page_bail_form(request, dossier_ou_404(b["dossier"]), champs, erreurs, bail_id, 400)
+        if referentiel.calendrier_modifie(b, valeurs):   # une validation suit sa date, pas son numéro
+            referentiel.renumeroter_decisions(cx, b, {**b, **valeurs, "calcule": 1}, table_indices(), jour())
         referentiel.enregistrer_bail(cx, b["dossier"], valeurs, bail_id)
         return RedirectResponse(f"/baux/{bail_id}", status_code=303)
 
@@ -1141,7 +1161,13 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                  if b.get("customer_id") is not None else
                  etape("Client Pennylane", "bloquant", "À rattacher", "Sans client, la console ne lit pas la facturation de ce bail.",
                        f"/dossiers/{b['dossier']}/clients", "Rattacher le client")]
-        if r is None:
+        c = b.get("convenu")
+        if c:
+            du = convenu.point_a_faire(b, jour())
+            cycle.append(etape("Loyer convenu", "a_traiter" if du else "info", "Point à faire" if du else "Hors indexation",
+                               f"{c['motif_lisible']} : {_eur(c['loyer'], 2)} par an depuis le {_date_fr(c['depuis'])}. "
+                               f"Prochain point le {_date_fr(c['revue'])}.", "#convenu", "Faire le point" if du else "Voir"))
+        elif r is None:
             cycle.append(etape("Réindexation", "neutre", "Aucune", "Loyer fixe, sans indexation." if b.get("indice") == SANS_INDEXATION
                                else "Aucune réindexation prévue."))
         else:
@@ -1185,7 +1211,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         cands = [c for c in candidats([{**a, "situations": [s]}])]
         st = statut_abonnement(s, r, next((c for c in cands if c["nature"] == "abonnement"), None))
         libelles = {"pret": ("a_traiter", "Prêt à créer"), "bloque": ("bloquant", "Bloqué"), "client": ("bloquant", "Client à rattacher"),
-                    "a_valider": ("neutre", "Après validation"),
+                    "a_valider": ("neutre", "Après validation"), "point": ("neutre", "Après le point"),
                     "borner": ("a_traiter", "À borner"), "cree": ("ok", "Créé"), "attente": ("neutre", "Après l'indice"),
                     "plus_tard": ("neutre", "Pas encore proposé"), "a_jour": ("ok", "À jour")}
         texte = st["texte"]
@@ -1233,16 +1259,177 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         lignes, dec, alerte_indice = [], {}, None
         if b["calcule"]:
             _, lignes, dec = revisions(b)
-            alerte_indice = referentiel.controler_indice_de_depart(b, table_indices())
+            alerte_indice = None if s.bail.get("convenu") else referentiel.controler_indice_de_depart(b, table_indices())
         return gabarits.TemplateResponse(request, "bail.html", contexte(
             request, page="baux", a=a, sit=s, corps=corps, lignes=lignes, dec=dec, DECISIONS=DECISIONS,
             alerte_indice=alerte_indice, message=message, erreur=erreur, mention=rp.mention_speciale(s.bail, jour()),
+            convenu=carte_convenu(b, s, lignes) if not gele else None, convenus_passes=convenu.historique(cx, bail_id),
             cycle=cycle, client=ligne["client"], r=r, VALIDATION_DEPUIS=VALIDATION_DEPUIS, depot=garantie.situation(s.bail), REAJUSTEMENTS=garantie.REAJUSTEMENTS,
             obstacles=obstacles_suppression(b),
             pieces=pieces.du_bail(cx, bail_id), NATURES=referentiel.NATURES_PIECE,
             historique=[dict(r) for r in cx.execute(
                 "SELECT * FROM historique WHERE bail_id=? ORDER BY id DESC LIMIT 15", (bail_id,))],
             n=rp.ECHEANCES_PAR_AN.get(s.bail.get("periodicite"), 12)))
+
+    def carte_convenu(b: dict, s, lignes: list) -> dict:
+        """Ce que propose la carte « Loyer convenu » : le montant à retenir, et de quoi revenir au bail."""
+        c, n = s.bail.get("convenu"), None
+        facture = convenu.ventilation(s.courant or s.suivant or s.dernier_termine, s.bail)
+        base = {k: (c or {}).get(k) for k in ("loyer", "charges", "autres", "periodicite")} if c else facture
+        if base:
+            n = rp.ECHEANCES_PAR_AN[base["periodicite"]]
+        applicable = [l for l in lignes if l.echeance.date_revision <= jour()]
+        derniere = applicable[-1] if applicable else None
+        suivante = rp.echeance_suivante(s.courant) if s.courant else None
+        brut_date = str(b.get("reprise_date") or b.get("date_effet") or "")[:10]
+        return {"c": c, "facture": facture, "base": base, "n": n, "point": convenu.point_a_faire(s.bail, jour()),
+                "revue": convenu.revue_suivante(jour(), rp._d(c["revue"]) if c else None),
+                "depuis_nouveau": max(suivante or rp.ajouter_mois(date(jour().year, jour().month, 1), 1), jour()),
+                "indexable": b.get("indice") != SANS_INDEXATION,
+                "reprise_date": derniere.echeance.date_revision.isoformat() if derniere else brut_date,
+                "reprise_trimestre": derniere.echeance.trimestre_reference if derniere else (b.get("reprise_trimestre") or b.get("trimestre_base") or "")}
+
+    def nombre(champs: dict, nom: str) -> float | None:
+        """Montant saisi à la française ; None s'il est vide, ValueError s'il est illisible."""
+        texte = re.sub(r"[\s\u00a0\u202f€]", "", champs.get(nom) or "").replace(",", ".")
+        if not texte:
+            return None
+        if not re.fullmatch(r"\d+(\.\d+)?", texte):
+            raise ValueError("montant illisible")
+        return float(texte)
+
+    @app.post("/baux/{bail_id}/convenu")
+    async def convenu_retenir(request: Request, bail_id: int):
+        """Loyer convenu : retenir ce qui est facturé, reconduire au point annuel, ou fixer un nouveau montant.
+        Rien ne part vers Pennylane, et les paramètres du bail ne sont pas touchés."""
+        b = bail_actif(bail_id)
+        champs = await formulaire(request)
+        retour = champs.get("retour", "")
+        retour = retour if retour.startswith("/") and not retour.startswith("//") and "\\" not in retour else f"/baux/{bail_id}"
+        revenir = lambda **kw: RedirectResponse(retour + ("&" if "?" in retour else "?") + urllib.parse.urlencode(kw), status_code=303)
+        s = next(x for x in analyses(b["dossier"])[0]["situations"] if x.bail["id"] == bail_id)
+        c, acte = s.bail.get("convenu"), champs.get("acte", "")
+        erreurs: list[str] = []
+        revue = referentiel._date(champs.get("revue", ""), "date_effet", erreurs) or convenu.revue_suivante(jour(), rp._d(c["revue"]) if c else None).isoformat()
+        depuis = jour().isoformat()
+        try:
+            if acte in ("reconduire", "nouveau") and not c:
+                raise ValueError("ce bail n'a pas de loyer convenu")
+            if acte == "retenir":
+                f = convenu.ventilation(s.courant or s.suivant or s.dernier_termine, s.bail)
+                if f is None:
+                    raise ValueError("aucun abonnement lu dans Pennylane pour ce bail : rien à retenir")
+                if champs.get("total") and abs(nombre(champs, "total") - f["total"]) > 0.01:
+                    raise ValueError("l'abonnement a changé depuis l'affichage : relire le montant")
+                v, nom = f, "Loyer convenu retenu"
+            elif acte == "reconduire":
+                v, nom = c["a_venir"] or c, "Loyer convenu reconduit"
+                if c["a_venir"]:                         # un nouveau montant est déjà prévu : on ne l'avance pas
+                    depuis = c["a_venir"]["depuis"]
+            elif acte == "nouveau":
+                n = rp.ECHEANCES_PAR_AN[c["periodicite"]]
+                loyer, charges = nombre(champs, "loyer"), nombre(champs, "charges")
+                if not loyer:
+                    raise ValueError("nouveau loyer par échéance à saisir")
+                v = {**c, "loyer": round(loyer * n, 2), "charges": round(charges * n, 2) if charges is not None else c["charges"]}
+                nom, depuis = "Nouveau loyer convenu", referentiel._date(champs.get("depuis", ""), "date_effet", erreurs) or depuis
+            else:
+                raise ValueError("action inconnue")
+            if erreurs:
+                raise ValueError("date illisible")
+            convenu.retenir(cx, b, loyer=v["loyer"], charges=v["charges"], autres=v["autres"], periodicite=v["periodicite"],
+                            motif=champs.get("motif") or (c or {}).get("motif", ""), depuis=depuis, revue=revue, jour=jour(),
+                            commentaire=champs.get("commentaire", "").strip()[:300], acte=nom)
+        except ValueError as exc:
+            cx.rollback()
+            return revenir(erreur=f"Loyer convenu refusé : {exc}.")
+        cx.commit()
+        return revenir(message=f"{b['code']} {b.get('locataire') or ''} : {nom.lower()}, {_eur(v['loyer'], 2)} par an"
+                               + (f" à compter du {_date_fr(depuis)}" if depuis > jour().isoformat() else "") + f". Prochain point le {_date_fr(revue)}.")
+
+    @app.post("/baux/{bail_id}/convenu/fin")
+    async def convenu_terminer(request: Request, bail_id: int):
+        """Retour au loyer du bail. Par défaut, le bail repart du loyer convenu, à une date et un indice donnés : sans
+        ce point de reprise, la console réclamerait l'écart sur toutes les années passées."""
+        b = bail_actif(bail_id)
+        etat = convenu.du_bail(cx, bail_id, jour())
+        if not etat:
+            return retour_bail(bail_id, erreur="Ce bail n'a pas de loyer convenu.")
+        champs = await formulaire(request)
+        if champs.get("base") == "bail":
+            convenu.terminer(cx, b, jour(), "loyer du bail repris tel que la console le calcule")
+            cx.commit()
+            return retour_bail(bail_id, message="Retour au bail : le loyer calculé redevient la référence.")
+        repris = {k: "" if v is None else str(v) for k, v in b.items()}
+        repris.update(reprise_date=champs.get("reprise_date", ""), reprise_loyer_annuel=champs.get("reprise_loyer_annuel", ""),
+                      reprise_trimestre=champs.get("reprise_trimestre", ""), charges_annuelles=str(etat["actif"]["charges"]),
+                      periodicite=etat["actif"]["periodicite"])
+        valeurs, erreurs = referentiel.valider(repris)
+        if valeurs.get("indice") == SANS_INDEXATION:
+            erreurs.insert(0, "Le bail est enregistré sans indexation : saisir d'abord son indice, par « Modifier le bail »")
+        if not valeurs.get("reprise_date"):
+            erreurs.insert(0, "Indiquer la date, le loyer et le trimestre d'indice d'où le bail repart")
+        elif valeurs["reprise_date"] > jour().isoformat():
+            erreurs.insert(0, "La date de reprise ne peut pas être à venir")
+        if erreurs:
+            return retour_bail(bail_id, erreur="Retour au bail refusé. " + " ".join(x.rstrip(".") + "." for x in erreurs))
+        referentiel.renumeroter_decisions(cx, b, {**b, **valeurs, "calcule": 1}, table_indices(), jour())
+        referentiel.enregistrer_bail(cx, b["dossier"], valeurs, bail_id, valider=False)
+        convenu.terminer(cx, b, jour(), f"repris au {_date_fr(valeurs['reprise_date'])}, loyer annuel {_eur(valeurs['reprise_loyer_annuel'], 2)}, "
+                                        f"indice {valeurs['reprise_trimestre']}")
+        cx.commit()
+        return retour_bail(bail_id, message=f"Retour au bail : il repart du loyer de {_eur(valeurs['reprise_loyer_annuel'], 2)} au {_date_fr(valeurs['reprise_date'])}.")
+
+    # ------------------------------------------------ suivre un abonnement qui n'a pas de bail
+    def page_sans_bail(request: Request, code: str, abonnement: int, champs: dict | None = None, erreurs: list[str] | None = None, statut: int = 200):
+        d = dossier_ou_404(code)
+        x = depot.charger(cx, d["code"], jour(), chemin_indices)
+        orphelins = rp.rattacher(x[0]["baux"], x[0]["abonnements"], x[0]["liens"].get("abonnements"))[1] if x else []
+        abo = next((a for a in orphelins if a["id"] == abonnement), None)
+        f = convenu.ventilation(abo)
+        if abo is None or f is None:
+            raise HTTPException(404, "Abonnement introuvable, ou déjà rattaché à un bail.")
+        nom = next((c["nom"] for c in depot.clients_du_dossier(cx, d["code"]) if c["id"] == abo["customer_id"] and c["nomme"]), "")
+        tva = (rp.ventiler(abo) or {}).get("tva_pct")
+        champs = champs or {"tva_pct": f"{tva:g}" if tva is not None else None, "locataire": nom, "local": abo.get("label") or "", "date_effet": str(abo.get("debut") or "")[:10],
+                            "revue": convenu.revue_suivante(jour()).isoformat()}
+        return abo, f, gabarits.TemplateResponse(request, "sans_bail.html", contexte(
+            request, page="societes", d=d, onglet="baux", abo=abo, f=f, n=rp.ECHEANCES_PAR_AN[f["periodicite"]], champs=champs,
+            TAUX=[f"{x:g}" for x in sorted(rp.CODES_TVA)], erreurs=erreurs or []), status_code=statut)
+
+    @app.get("/dossiers/{code}/sans-bail/{abonnement}", response_class=HTMLResponse)
+    def sans_bail(request: Request, code: str, abonnement: int):
+        return page_sans_bail(request, code, abonnement)[2]
+
+    @app.post("/dossiers/{code}/sans-bail/{abonnement}")
+    async def sans_bail_suivre(request: Request, code: str, abonnement: int):
+        """Crée la fiche d'une location sans bail écrit, à partir de l'abonnement qui la facture, avec son loyer convenu."""
+        champs = await formulaire(request)
+        abo, f, _ = page_sans_bail(request, code, abonnement)
+        pris = {r["code"] for r in cx.execute("SELECT code FROM baux WHERE dossier=?", (code,))}
+        valeurs, erreurs = referentiel.valider({
+            "code": next(f"B{i:02d}" for i in range(1, 1000) if f"B{i:02d}" not in pris), "locataire": champs.get("locataire", ""),
+            "local": champs.get("local", ""), "date_effet": champs.get("date_effet", ""), "loyer_initial_annuel": str(f["loyer"]),
+            "charges_annuelles": str(f["charges"]), "tva_pct": champs.get("tva_pct", ""),
+            "periodicite": f["periodicite"], "indice": SANS_INDEXATION, "type_bail": "Autre", "customer_id": str(abo["customer_id"] or ""),
+            "subscription_id": str(abo["id"])})
+        if not champs.get("tva_pct"):                    # jamais de taux supposé
+            erreurs.append("TVA : choisir le taux appliqué à cette location.")
+        revue = referentiel._date(champs.get("revue", ""), "date_effet", erreurs) or convenu.revue_suivante(jour()).isoformat()
+        bail_id = None
+        if not erreurs:
+            try:
+                bail_id = referentiel.enregistrer_bail(cx, code, valeurs, valider=False)
+                convenu.retenir(cx, ligne_bail(bail_id), loyer=f["loyer"], charges=f["charges"], autres=f["autres"], periodicite=f["periodicite"],
+                                motif="sans_bail", depuis=jour().isoformat(), revue=revue, jour=jour(),
+                                commentaire=champs.get("commentaire", "").strip()[:300])
+            except ValueError as exc:
+                cx.rollback()
+                erreurs.append(f"{str(exc)[0].upper()}{str(exc)[1:]}.")
+        if erreurs:
+            return page_sans_bail(request, code, abonnement, champs, erreurs, 400)[2]
+        cx.commit()
+        return retour_bail(bail_id, message=f"Location suivie sans bail écrit, sur le loyer facturé de {_eur(f['loyer'], 2)} par an. Prochain point le {_date_fr(revue)}.")
 
     def retour_bail(bail_id: int, **kw) -> RedirectResponse:
         return RedirectResponse(f"/baux/{bail_id}?{urllib.parse.urlencode(kw)}", status_code=303)
@@ -1328,6 +1515,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 return retour_bail(bail_id, erreur="Date du courrier illisible.")
             referentiel.enregistrer_decision(cx, b, numero, avant.get("decision") or DECISIONS[0], avant.get("commentaire") or "", courrier_le)
             return retour_bail(bail_id, message=f"Révision n° {numero} : date du courrier enregistrée.")
+        if convenu.du_bail(cx, bail_id, jour()):
+            return retour_bail(bail_id, erreur="Loyer convenu : les révisions du bail sont suspendues. Revenir au bail pour en décider.")
         decision = champs["decision"]
         if not b["calcule"] or decision not in DECISIONS or erreurs:
             return retour_bail(bail_id, erreur="Décision refusée : valeur ou date illisible.")
@@ -1344,6 +1533,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         retour = champs.get("retour", "")
         retour = retour if retour.startswith("/") and not retour.startswith("//") and "\\" not in retour else f"/baux/{bail_id}"
         revenir = lambda **kw: RedirectResponse(retour + ("&" if "?" in retour else "?") + urllib.parse.urlencode(kw), status_code=303)
+        if convenu.du_bail(cx, bail_id, jour()):
+            return revenir(erreur="Loyer convenu : les révisions du bail sont suspendues. Revenir au bail pour en décider.")
         erreurs: list[str] = []
         d = referentiel._date(champs.get("date_revision", ""), "date_effet", erreurs)
         valide_le = referentiel._date(champs.get("valide_le", ""), "date_effet", erreurs)
@@ -1398,6 +1589,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         from indexation_loyer.workbook import Societe
         if not b["calcule"]:
             raise HTTPException(409, "Bail non calculé par la console : compléter ses paramètres.")
+        if convenu.du_bail(cx, b["id"], jour()):
+            raise HTTPException(409, "Loyer convenu, hors indexation : aucun courrier de révision.")
         _, lignes, _ = revisions(b)
         bail_m = referentiel.vers_bail(b, affichage=True)        # le courrier cite la vraie date d'effet du bail
         l = next((x for x in lignes if x.echeance.numero == numero), None)
@@ -1513,6 +1706,10 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 continue                                 # sorti avant l'année, ou pas encore en vigueur
             dec = referentiel.decisions_du_bail(cx, b["id"])
             _, revs = referentiel.reviser(b, table, {n: x["decision"] for n, x in dec.items()}, max(jour(), date(annee, 12, 31)))
+            etat = convenu.du_bail(cx, b["id"], date(annee, 12, 31))
+            if etat:                                     # loyer convenu en fin d'année : les révisions du bail ne sont pas appliquées
+                b.update(referentiel.deriver(b, table, {n: x["decision"] for n, x in dec.items()}, jour()))
+                b, revs = convenu.appliquer(b, etat), []
             baux.append({"bail": b, "revisions": revs, "decisions": dec})
         return baux
 
@@ -1628,10 +1825,12 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             valeurs = sorted((o for o in obs if o.serie == code), key=lambda o: o.periode)
             if valeurs:
                 series.append({"code": code, "dernieres": valeurs[-5:][::-1], "releve": max(o.date_extraction for o in valeurs)})
-        table, suivi = calcul.table_indices(obs), []
+        table, suivi, convenus = calcul.table_indices(obs), [], convenu.en_vigueur(cx, jour())
         noms = {r["code"]: r["nom"] for r in cx.execute("SELECT code, nom FROM dossiers")}
         for b in map(dict, cx.execute("SELECT * FROM baux WHERE calcule=1 AND date_effet IS NOT NULL AND archive IS NULL AND dossier IN "
                                        "(SELECT code FROM dossiers WHERE archive IS NULL) ORDER BY dossier, code").fetchall()):
+            if b["id"] in convenus:
+                continue                                 # loyer convenu : ce bail n'attend aucun indice
             dec = {n: d["decision"] for n, d in referentiel.decisions_du_bail(cx, b["id"]).items()}
             _, lignes = referentiel.reviser(b, table, dec, jour())
             echues_sans_indice = [l for l in lignes if l.statut == calcul.STATUT_ATTENDU]
@@ -1673,7 +1872,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                                       sans_appel(a["dossier"]["code"]))
         # la révision dont cet abonnement facture le loyer : celle de la période proposée, sinon la dernière appliquée
         revision = rp._d(prop.get("date_revision")) or rp._d(sit.bail.get("date_derniere_revision"))
-        controles += controle_validation(sit.bail, revision)
+        controles += controle_validation(sit.bail, revision) + controles_convenu(sit.bail, prop)
         return a, sit, prop, controles
 
     def preparer_rappel(bail_id: int, interroger: bool = True):
@@ -1859,6 +2058,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
                 for nature, prop, controles, montant, periode in propositions:
                     bloquants = [c for c in controles if c.bloquant and not c.ok]
                     lignes.append({"a_valider": bool(bloquants) and all(c.libelle == CONTROLE_VALIDATION for c in bloquants),
+                                   "point": bool(bloquants) and all(c.libelle == CONTROLE_POINT for c in bloquants),
                                    "cle": f"{sit.bail['id']}:{nature}:{ecriture.empreinte(prop['corps'])}", "nature": nature,
                                    "dossier": a["dossier"], "bail": sit.bail, "montant": montant, "periode": periode,
                                    "pret": not bloquants, "bloquants": bloquants, "simule": sans_appel(code),
@@ -1878,6 +2078,8 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         aller = lambda type_, libelle, lien, texte="": {"type": type_, "libelle": libelle, "lien": lien, "texte": texte}
         if b.get("customer_id") is None:
             return aller("client", "Rattacher le client", f"/dossiers/{b['dossier']}/clients", "Bail sans client Pennylane")
+        if l["point"]:
+            return aller("point", "Faire le point", None)
         if l["indice"] in ("attendu", "retard"):
             return aller("attente", "", None, f"Attendre l'indice {r['indice'].replace('-', ' ')}"
                          + (" : date passée, un rappel sera dû" if l["indice"] == "retard" else ""))
@@ -1965,15 +2167,24 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             if d is None and sit.rappel:                 # révision échue non répercutée : même ligne que son rappel
                 d = rp._d(sit.bail.get("date_derniere_revision"))
             l = lignes.get((bail_id, d)) or poser(bail_id, revision_du(sit, d) if d else None)
-            etat = "pret" if c["pret"] else "a_valider" if c["a_valider"] else "bloque"
+            etat = "pret" if c["pret"] else "a_valider" if c["a_valider"] else "point" if c["point"] else "bloque"
             if c["nature"] == "facture":
                 l["rappel"], l["ra"] = etat, c
             elif l["indice"] in ("attendu", "retard"):
                 l["abonnement"] = "attente"              # rien à créer tant que le loyer révisé n'est pas connu
             else:
                 l["abonnement"], l["ab"] = etat, c
+        for bail_id, (_, sit) in sits.items():           # loyers convenus : le point annuel, même sans rien à créer
+            sorti = rp._d(sit.bail.get("date_sortie"))
+            if convenu.point_a_faire(sit.bail, jour()) and (bail_id, None) not in lignes and not (sorti and sorti <= jour()):
+                poser(bail_id, None)
         for l in lignes.values():
             sit = l["sit"]
+            l["point"] = convenu.point_a_faire(sit.bail, jour())
+            if l["point"]:                               # de quoi remplir le formulaire du point, sur place
+                suivante = rp.echeance_suivante(sit.courant) if sit.courant else None
+                l.update(n=rp.ECHEANCES_PAR_AN[sit.bail["convenu"]["periodicite"]], revue=convenu.revue_suivante(jour(), l["point"]),
+                         depuis=max(suivante or rp.ajouter_mois(date(jour().year, jour().month, 1), 1), jour()))
             if l["rappel"] == "sans" and sit.rappel_facture is not None and l["date"] == rp._d(sit.bail.get("date_derniere_revision")):
                 l["rappel"] = "facture"
             if l["validation"] == "validee" and "a_valider" in (l["abonnement"], l["rappel"]):
@@ -1987,7 +2198,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             l["action"] = action_de(l)
             # révision déjà échue et chiffrée, qui reste à répercuter dans Pennylane : à part des réindexations à venir
             l["passee"] = l["date"] is not None and l["jours"] < 0 and l["indice"] not in ("attendu", "retard")
-        return sorted(lignes.values(), key=lambda l: (l["date"] or rp._d(l["creations"][0]["debut"][-10:]) or jour(),
+        return sorted(lignes.values(), key=lambda l: (l["date"] or l["point"] or (rp._d(l["creations"][0]["debut"][-10:]) if l["creations"] else None) or jour(),
                                                       l["dossier"]["nom"], l["bail"]["code"]))
 
     def noms_societes() -> dict[str, str]:
@@ -1997,7 +2208,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         """Écarts entre le bail et Pennylane : ni les informations, ni les dépôts de garantie, qui relèvent du suivi du locataire."""
         return [e for e in ecarts if e.gravite != "info" and e.type not in SUIVI_LOCATAIRE]
 
-    ACTIONS = {"valider": "À valider", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "bloque": "Bloquées",
+    ACTIONS = {"point": "Points annuels à faire", "valider": "À valider", "courrier": "Courriers à envoyer", "creer": "À créer dans Pennylane", "bloque": "Bloquées",
                "attente": "Indice attendu", "terminee": "Terminées"}
 
     def filtrer_actions(lignes: list[dict], action: str) -> list[dict]:
@@ -2093,15 +2304,22 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             for sit in a["situations"]:
                 b = sit.bail
                 du_bail = [e for e in envois if e.get("bail_id") == b["id"]]
-                revs = []
-                if b.get("calcule") and b.get("date_effet"):
-                    _, calculees, dec = revisions(b)
+                revs = [{"date": rp._d(h["depuis"]), "indice": "loyer convenu", "valeur": None, "avant": None, "apres": h["loyer"],
+                         "decision": convenu.MOTIFS.get(h["motif"], h["motif"]), "courrier_le": None,
+                         "valide": {"decision": convenu.MOTIFS.get(h["motif"], h["motif"]), "valide_le": (h["horodatage"] or "")[:10],
+                                    "valide_par": h["auteur"], "commentaire": h["commentaire"]}} for h in convenu.historique(cx, b["id"])]
+                suspendu = bool(b.get("convenu"))        # révisions du bail suspendues : seules restent celles qui ont été décidées
+                brut = ligne_bail(b["id"]) if suspendu else b
+                if brut.get("calcule") and brut.get("date_effet"):
+                    _, calculees, dec = revisions(brut)
                     for l in calculees:
                         d_ = l.echeance.date_revision
                         x = dec.get(l.echeance.numero, {})
+                        if suspendu and not x:
+                            continue
                         if d_ > jour() and l.loyer_retenu is None and not x:
                             continue                     # à venir, indice non publié, rien de décidé : pas encore un fait
-                        revs.append({"date": d_, "indice": f"{b['indice']} {l.echeance.trimestre_reference}".replace("-", " "),
+                        revs.append({"date": d_, "indice": f"{brut['indice']} {l.echeance.trimestre_reference}".replace("-", " "),
                                      "valeur": l.indice_reference, "avant": l.loyer_precedent,
                                      "apres": l.loyer_precedent if est_gel(l.decision) else l.loyer_retenu,
                                      "decision": l.decision, "courrier_le": x.get("courrier_le"),
@@ -2163,6 +2381,9 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         """Où en est l'abonnement de la période suivante d'un bail, et pourquoi : prêt, bloqué, pas encore créable, créé."""
         b = sit.bail
         base = {"bail": b, "sit": sit, "r": r, "cand": cand, "lien": None, "bouton": ""}
+        if cand and cand["point"]:
+            return {**base, "etat": "point", "date": rp._d(cand["debut"]) or jour(), "texte": cand["bloquants"][0].detail,
+                    "lien": f"/baux/{b['id']}#convenu", "bouton": "Faire le point"}
         if cand and cand["a_valider"]:
             return {**base, "etat": "a_valider", "date": rp._d(cand["debut"]) or jour(),
                     "texte": f"Après la validation du bailleur : {cand['bloquants'][0].detail}",
@@ -2216,11 +2437,11 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
         cands = candidats(an)
         statuts = statuts_abonnements(an, cands)
         prets = sorted([c for c in cands if c["pret"]], key=lambda c: (c["debut"] or c["revision"] or "", c["dossier"]["nom"], c["bail"]["code"]))
-        bloques = [c for c in cands if not c["pret"] and not c["a_valider"]]
+        bloques = [c for c in cands if not c["pret"] and not c["a_valider"] and not c["point"]]
         rappels_a_valider = [c for c in cands if c["a_valider"] and c["nature"] == "facture"]
         a_corriger = [s for s in statuts if s["etat"] in ("client", "borner")]
-        plus_tard = sorted([s for s in statuts if s["etat"] in ("attente", "plus_tard", "a_valider")],
-                           key=lambda s: (s["etat"] != "a_valider", s["date"], s["dossier"]["nom"], s["bail"]["code"]))
+        plus_tard = sorted([s for s in statuts if s["etat"] in ("attente", "plus_tard", "a_valider", "point")],
+                           key=lambda s: (s["etat"] not in ("a_valider", "point"), s["date"], s["dossier"]["nom"], s["bail"]["code"]))
         a_jour = [s for s in statuts if s["etat"] in ("cree", "a_jour")]
         codes = {a["dossier"]["code"] for a in an}
         derniers = [e for e in ecriture.journal(cx) if e["dossier"] in codes][:10]
@@ -2322,6 +2543,7 @@ def creer_app(chemin_db: Path | str = db.CHEMIN_DEFAUT, aujourdhui: date | None 
             request, page="controle", societes=societes, dossier=dossier, type=type, tout=tout, noms=noms_societes(),
             concordance=[(t, groupes[t]) for t in cles if t not in SUIVI_LOCATAIRE],
             suivi=[(t, groupes[t]) for t in cles if t in SUIVI_LOCATAIRE],
+            convenus=[(a["dossier"], s.bail) for a in an for s in a["situations"] if s.bail.get("convenu")],
             nb_info=sum(1 for a in an for e in a["ecarts"] if e.gravite == "info" and (not type or e.type == type)),
             attendu=round(sum(a["attendu_annuel"] for a in an), 2), facture=round(sum(a["facture_annuel"] for a in an), 2)))
 

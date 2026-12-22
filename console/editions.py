@@ -46,11 +46,11 @@ def lignes_etat(baux: list[dict], annee: int, aujourdhui: date | None = None) ->
         dans_l_annee = [l for l in revs if l.echeance.date_revision.year == annee]
         avant_fin = [l for l in revs if l.echeance.date_revision <= fin and l.loyer_retenu is not None]
         depart = b.get("reprise_loyer_annuel") if b.get("reprise_date") else b.get("loyer_initial_annuel")
-        loyer_fin = avant_fin[-1].loyer_retenu if avant_fin else depart
+        loyer_fin = b["convenu"]["loyer"] if b.get("convenu") else avant_fin[-1].loyer_retenu if avant_fin else depart
         l = dans_l_annee[-1] if dans_l_annee else None
         dec = x["decisions"].get(l.echeance.numero, {}) if l else {}
         if l is None:
-            nature = "Pas de révision dans l'année"
+            nature = "Loyer convenu, hors indexation" if b.get("convenu") else "Pas de révision dans l'année"
         elif est_gel(l.decision):
             nature = "Gelée" + (", rattrapage possible" if l.decision.endswith("rattrapage possible") else ", sans rattrapage")
         elif l.loyer_retenu is None:
@@ -268,7 +268,7 @@ def situation_loyers(societe: dict, groupes: dict[str, list[dict]], aujourdhui: 
         corps = [en(["Bail", "Locataire et local", "Loyer en cours", "Prochaine réindexation"])]
         for x in groupes["autres"]:
             prochaine = date.fromisoformat(str(x["prochaine"])[:10]).strftime("%d/%m/%Y") if x["prochaine"] else (
-                "loyer fixe, sans indexation" if x["bail"].get("indice") == "Sans indexation" else "non déterminée")
+                "loyer convenu, hors indexation" if x["bail"].get("convenu") else "loyer fixe, sans indexation" if x["bail"].get("indice") == "Sans indexation" else "non déterminée")
             corps.append([*bail(x["bail"]), Paragraph(_eur(x["loyer"]), droite), Paragraph(prochaine, base)])
         t = Table(corps, colWidths=[13 * mm, 100 * mm, 30 * mm, 126 * mm], repeatRows=1)
         t.setStyle(style)
@@ -339,7 +339,7 @@ def situation_xlsx(societes: list[tuple[dict, dict[str, list[dict]]]], aujourdhu
                 round(l["apres"] - l["avant"], 2) if l["apres"] is not None and l["avant"] is not None else None,
                 "Gel décidé : loyer maintenu" if l["gel"] else "Hausse plafonnée par le bail" if l["plafonne"] else ""]
 
-    revises, connus, attente, autres, depots = [], [], [], [], []
+    revises, connus, attente, autres, depots, convenus = [], [], [], [], [], []
     for d, g in societes:
         revises += [ligne_variation(d, l) for l in g["revises"]]
         connus += [ligne_variation(d, l) for l in g["connus"]]
@@ -348,6 +348,11 @@ def situation_xlsx(societes: list[tuple[dict, dict[str, list[dict]]]], aujourdhu
                      if l["retard"] else "Nouveau loyer calculé dès la publication de l'indice"] for l in g["attente"]]
         autres += [[d["nom"], x["bail"].get("code"), x["bail"].get("locataire"), x["bail"].get("local"), x["loyer"], _jour(x["prochaine"])]
                    for x in g["autres"]]
+        for x in g["autres"]:                            # réservé au cabinet : le PDF du gérant ne porte pas l'écart
+            c = x["bail"].get("convenu")
+            if c:
+                convenus.append([d["nom"], x["bail"].get("code"), x["bail"].get("locataire"), x["bail"].get("local"), c["motif_lisible"],
+                                 c["commentaire"], c["loyer_bail"], c["loyer"], c["ecart_bail"], _jour(c["depuis"]), _jour(c["revue"]), c["auteur"]])
         vus = set()
         for x in [*g["revises"], *g["connus"], *g["attente"], *g["autres"]]:
             b, s = x["bail"], garantie.situation(x["bail"])
@@ -365,6 +370,10 @@ def situation_xlsx(societes: list[tuple[dict, dict[str, list[dict]]]], aujourdhu
                                                     ("Loyer annuel en cours", 14, EUROS), ("Situation", 50, None)], "lignes": attente, "notes": note},
         {"titre": "Autres baux", "colonnes": [*tete, ("Loyer annuel en cours", 14, EUROS), ("Prochaine réindexation", 13, "date")],
          "lignes": autres, "notes": note},
+        {"titre": "Loyers convenus", "colonnes": [*tete, ("Motif", 26, None), ("Commentaire", 34, None), ("Loyer annuel du bail", 14, EUROS),
+                                                ("Loyer annuel convenu", 14, EUROS), ("Écart annuel (bail − convenu)", 15, EUROS),
+                                                ("Depuis le", 13, "date"), ("Prochain point", 13, "date"), ("Retenu par", 16, None)],
+         "lignes": convenus, "notes": note},
         {"titre": "Dépôts de garantie", "colonnes": [*tete, ("Mois de loyer", 9, "0.##"), ("Réajustement", 14, None), ("Détenu", 13, EUROS),
                                                    ("Dû au loyer en vigueur", 14, EUROS), ("À appeler (+) ou à restituer (−)", 16, EUROS)],
          "lignes": depots, "notes": note}])

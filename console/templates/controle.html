@@ -49,14 +49,32 @@
 {% endif %}
 
 {% if suivi %}
-<h2 style="margin-top: 26px">Dépôts de garantie</h2>
-<p class="discret petit" style="margin-top: -6px">Ils ne mettent pas en cause la concordance avec Pennylane, mais demandent une action auprès du locataire.</p>
+<h2 style="margin-top: 26px">Autres suivis</h2>
+<p class="discret petit" style="margin-top: -6px">Points annuels et dépôts de garantie : ils ne mettent pas en cause la concordance avec Pennylane, mais demandent une action.</p>
 {% for t, ecarts in suivi %}
 <div class="carte">
   <h2>{{ TYPES.get(t, t) }} <span class="compteur">{{ ecarts | length }}</span></h2>
   {{ E.lignes(ecarts, noms) }}
 </div>
 {% endfor %}
+{% endif %}
+
+{% if convenus and not type %}
+<div class="carte" id="convenus">
+  <h2>Loyers convenus, hors bail <span class="compteur">{{ convenus | length }}</span></h2>
+  <div class="defile"><table>
+    <thead><tr><th>Société</th><th>Bail</th><th>Motif</th><th class="num">Loyer du bail</th><th class="num">Loyer convenu</th><th class="num">Écart annuel</th><th>Prochain point</th></tr></thead>
+    <tbody>
+    {% for d, b in convenus %}{% set k = b.convenu %}
+    <tr><td><a href="/dossiers/{{ d.code }}">{{ d.nom }}</a></td><td><a class="fort" href="/baux/{{ b.id }}#convenu">{{ b.code }}</a> {{ b.locataire }}</td>
+      <td class="petit">{{ k.motif_lisible }}{% if k.commentaire %}<div class="discret">{{ k.commentaire }}</div>{% endif %}</td>
+      <td class="num">{{ k.loyer_bail | eur2 if k.loyer_bail is not none else '—' }}</td><td class="num fort">{{ k.loyer | eur2 }}</td>
+      <td class="num">{{ k.ecart_bail | eur2 if k.ecart_bail is not none else '—' }}</td><td>{{ k.revue | date_fr }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="discret petit" style="margin: 10px 0 0">Pour information, sans incidence sur la conformité. Loyers annuels hors taxes et hors charges. Écart positif : ce que le bail donnerait en plus de ce qui est facturé.</p>
+</div>
 {% endif %}
 
 {% set avec_modeles = societes | selectattr('a.modeles.lus') | list %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% import "_societe.html" as S with context %}
+{% block titre %}Suivre sans bail · {{ d.nom }} · Console des loyers{% endblock %}
+{% block contenu %}
+{{ S.entete(d, onglet, collectes) }}
+{% for e in erreurs %}<div class="bandeau erreur">{{ e }}</div>{% endfor %}
+<div class="carte">
+  <h2>Suivre une location sans bail écrit</h2>
+  <p class="petit" style="margin-top: 0">Abonnement Pennylane n° {{ abo.id }}, « {{ abo.label }} » : <span class="fort">{{ abo.montant_ht | eur2 }} HT</span> par échéance, facturation {{ f.periodicite | lower }}. Loyer retenu : {{ f.loyer | eur2 }} par an{% if f.charges %}, charges {{ f.charges | eur2 }}{% endif %}{% if f.autres %}, autres lignes {{ f.autres | eur2 }}{% endif %}.</p>
+  <form method="post" action="/dossiers/{{ d.code }}/sans-bail/{{ abo.id }}" class="convenu-forme"><div class="volet">
+    <label>Locataire<input type="text" name="locataire" value="{{ champs.locataire or '' }}" required></label>
+    <label>Local<input type="text" name="local" value="{{ champs.local or '' }}" required></label>
+    <label>Occupation depuis le<input type="date" name="date_effet" value="{{ champs.date_effet or '' }}" required></label>
+    <label>TVA<select name="tva_pct" required><option value="">Choisir…</option>{% for x in TAUX %}<option value="{{ x }}"{{ ' selected' if champs.tva_pct is not none and champs.tva_pct | string == x | string }}>{{ x | replace('.', ',') }} %</option>{% endfor %}</select></label>
+    <label>Prochain point le<input type="date" name="revue" value="{{ champs.revue or '' }}" required></label>
+    <label>Commentaire<input type="text" name="commentaire" maxlength="300" value="{{ champs.commentaire or '' }}" placeholder="Accord verbal, bail à rédiger…"></label>
+    <button type="submit" class="principal">Suivre sans bail</button>
+    <div class="discret petit">La console crée la fiche, sans indexation, et contrôle la facturation contre ce montant. Rien ne part vers Pennylane. Si un bail écrit existe : <a href="/dossiers/{{ d.code }}/baux/nouveau?customer_id={{ abo.customer_id }}&amp;abonnement={{ abo.id }}">créer le bail</a>.</div>
+  </div></form>
+</div>
+{% endblock %}

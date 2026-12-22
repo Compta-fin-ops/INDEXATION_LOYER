@@ -143,7 +143,7 @@ def rattacher(baux: list[dict], abonnements: list[dict], crees: dict | None = No
 
 
 def _attendu_annuel(b: dict) -> float:
-    return round((b.get("loyer_attendu_annuel") or 0) + (b.get("charges_annuelles") or 0), 2)
+    return round((b.get("loyer_attendu_annuel") or 0) + (b.get("charges_annuelles") or 0) + (b.get("autres_annuels") or 0), 2)
 
 
 def _attendu_echeance(b: dict) -> float:
@@ -170,6 +170,12 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
     s.dernier_termine = termines[-1] if termines else None
     prochaine = _d(bail.get("date_prochaine_revision"))
     derniere = _d(bail.get("date_derniere_revision"))
+    convenu = bail.get("convenu")                        # loyer retenu à la place de celui du bail (console/convenu.py)
+    suite = (convenu or {}).get("a_venir")               # nouveau loyer convenu, à une date à venir : il se borne comme une révision
+    total_suite = round(suite["loyer"] + suite["charges"] + suite["autres"], 2) if suite else None
+    if suite and abs(total_suite - s.attendu_annuel) > TOLERANCE_ANNUELLE:
+        prochaine = _d(suite["depuis"])
+    evenement = "nouveau loyer" if suite else "réindexation"
     n = ECHEANCES_PAR_AN.get(bail.get("periodicite"), 12)
 
     sortie = _d(bail.get("date_sortie"))
@@ -241,22 +247,23 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
                             if s.rappel and s.rappel["echeances"] else ""),
                   action="Clore l'abonnement en cours et créer celui de la période au loyer révisé", montant=ecart)
             else:
-                e("MONTANT", "a_traiter", "Montant de l'abonnement différent du loyer attendu",
+                e("MONTANT", "a_traiter", "Montant de l'abonnement différent du loyer " + ("convenu" if convenu else "attendu"),
                   detail=f"Attendu {_eur(_attendu_echeance(bail))} par échéance, facturé {_eur(c['montant_ht'])} : "
                          f"{sens} de {_eur(abs(ecart))} par an.",
-                  action="Vérifier les paramètres du bail ou corriger l'abonnement", montant=ecart)
+                  action=("Arrêter l'abonnement dans Pennylane puis actualiser, la console proposera celui au loyer convenu" if convenu else
+                          "Vérifier les paramètres du bail ou corriger l'abonnement"), montant=ecart)
         deja = any(x.type == "REVISION_NON_REPERCUTEE" for x in s.ecarts)     # l'action couvre déjà le bornage
         if prochaine and (fin is None or fin >= prochaine) and not deja:
             dec = decalage(c, prochaine)
             if fin is None:
-                e("NON_BORNE", "a_traiter", "Abonnement sans terme : il dépassera la date de réindexation",
-                  detail=f"Réindexation le {_fr(prochaine)} ; l'abonnement n'a pas de terme : l'ancien loyer continuerait d'être "
+                e("NON_BORNE", "a_traiter", f"Abonnement sans terme : il dépassera la date de {evenement}",
+                  detail=f"{evenement.capitalize()} le {_fr(prochaine)} ; l'abonnement n'a pas de terme : l'ancien loyer continuerait d'être "
                          "facturé après la révision."
                          + (f" Sa dernière échéance devrait être celle du {_fr(dec['derniere_avant'])}." if dec["derniere_avant"] else ""),
                   action="Borner l'abonnement dans Pennylane, ou le remplacer à la date anniversaire")
             else:
-                e("NON_BORNE", "a_traiter", f"Abonnement qui dépasse la date de réindexation de {dec['nombre']} échéance(s)",
-                  detail=f"Réindexation le {_fr(prochaine)} ; l'abonnement court jusqu'au {_fr(fin)} : "
+                e("NON_BORNE", "a_traiter", f"Abonnement qui dépasse la date de {evenement} de {dec['nombre']} échéance(s)",
+                  detail=f"{evenement.capitalize()} le {_fr(prochaine)} ; l'abonnement court jusqu'au {_fr(fin)} : "
                          + (f"l'échéance du {_fr(dec['apres'][0])} serait facturée" if dec["nombre"] == 1 else
                             f"les échéances du {_fr(dec['apres'][0])} au {_fr(dec['apres'][-1])} seraient facturées")
                          + " à l'ancien loyer."
@@ -271,8 +278,11 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
               f"Abonnement en cours jusqu'au {_fr(fin)} : préparer la période du {_fr(echeance_suivante(c))}",
               detail=("Loyer révisé connu : " + _eur(bail["loyer_prochain_annuel"]) + " par an."
                       if bail.get("loyer_prochain_annuel") is not None else
+                      "Loyer convenu, sans réindexation." if convenu else
+                      "Loyer fixe, sans réindexation." if bail.get("indice") == SANS_INDEXATION else
                       "Loyer révisé non encore connu : l'indice de la révision n'est pas publié."),
-              action="Créer l'abonnement suivant au loyer révisé", montant=s.attendu_annuel)
+              action="Créer l'abonnement suivant" + ("" if convenu or bail.get("indice") == SANS_INDEXATION else " au loyer révisé"),
+              montant=s.attendu_annuel)
         if s.suivant is not None:                       # enchaînement avec l'abonnement de la période suivante
             suiv_debut, attendu_debut = _d(s.suivant.get("debut")), echeance_suivante(c)
             if suiv_debut and (fin is None or suiv_debut <= fin):
@@ -287,7 +297,9 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
                   action="Facturer l'échéance manquante, ou corriger la date de début dans Pennylane", montant=s.facture_annuel / n)
             revise = prochaine is not None and suiv_debut is not None and suiv_debut >= prochaine
             cible = ((bail.get("loyer_prochain_annuel") + (bail.get("charges_annuelles") or 0)) if revise and bail.get("loyer_prochain_annuel") is not None
-                     else None if revise else s.attendu_annuel)
+                     else None if revise and not suite else s.attendu_annuel)
+            if suite and suiv_debut and suiv_debut >= _d(suite["depuis"]):
+                cible = total_suite
             facture_suivant = round((s.suivant.get("montant_ht") or 0) * occurrences_par_an(s.suivant), 2)
             if cible is not None and abs(cible - facture_suivant) > TOLERANCE_ANNUELLE:
                 e("MONTANT_SUIVANT", "bloquant", f"L'abonnement n° {s.suivant['id']} ne facture pas le loyer "
@@ -328,6 +340,19 @@ def analyser_bail(bail: dict, abonnements: list[dict], factures: list[dict], auj
             e("FACTURE_BROUILLON", "a_traiter", f"Facture du {_fr(d_f)} restée en brouillon",
               detail=f"{_eur(f['montant_ht'])} HT, en attente de validation depuis {(aujourdhui - d_f).days} jours.",
               action="Valider la facture dans Pennylane", montant=f["montant_ht"])
+
+    if convenu and not sorti:
+        ecart_bail = convenu["ecart_bail"]
+        e("LOYER_CONVENU", "info", f"Loyer convenu, hors bail : {convenu['motif_lisible'].lower()}",
+          detail=f"Loyer retenu : {_eur(convenu['loyer'])} par an"
+                 + (f" ; loyer du bail : {_eur(convenu['loyer_bail'])}, soit {_eur(abs(ecart_bail))} "
+                    + ("non facturés" if ecart_bail > 0 else "facturés en plus") + " par an" if ecart_bail and abs(ecart_bail) > TOLERANCE_ANNUELLE else "")
+                 + f". Prochain point le {_fr(_d(convenu['revue']))}.", montant=ecart_bail or 0.0)
+        revue = _d(convenu["revue"])
+        if (revue - aujourdhui).days <= DELAI_RENOUVELLEMENT:
+            e("POINT_ANNUEL", "a_traiter", f"Point annuel sur le loyer convenu, à faire pour le {_fr(revue)}",
+              detail=f"Loyer convenu de {_eur(convenu['loyer'])} par an, motif : {convenu['motif_lisible'].lower()}.",
+              action="Reconduire, fixer un nouveau montant ou revenir au bail, depuis la fiche")
 
     depot = garantie.situation(bail)                      # dépôt de garantie : à compléter, à restituer, à constater
     if depot and not sorti:
@@ -704,7 +729,8 @@ def _reprise(modele: dict | None, repris: dict, mention: str, corps: dict | None
 # ---------------------------------------------------------------------------
 # Proposition d'abonnement : une période d'indexation, bornée par count
 # ---------------------------------------------------------------------------
-def libelle_abonnement(bail: dict, debut: date, dernier: date | None, revise_le: date | None, fixe: bool = False) -> str:
+def libelle_abonnement(bail: dict, debut: date, dernier: date | None, revise_le: date | None, fixe: bool = False,
+                       convenu: bool = False) -> str:
     """Nom de l'abonnement dans Pennylane : ce qui permet de le reconnaître dans la liste sans l'ouvrir.
 
     Le bail, le local, la période couverte, et ce qui fixe le loyer de cette période : la révision appliquée, le
@@ -713,7 +739,7 @@ def libelle_abonnement(bail: dict, debut: date, dernier: date | None, revise_le:
     local = re.split(r",| – | - ", bail.get("local") or "")[0].strip()[:32]
     periode = f"{debut:%m/%Y}" + (f" à {dernier:%m/%Y}" if dernier and (dernier.year, dernier.month) != (debut.year, debut.month) else "")
     indice = bail.get("indice") or ""
-    regle = "loyer fixe" if fixe else f"{indice} révisé au {_fr(revise_le)}" if revise_le else f"{indice}, loyer en vigueur".strip(", ")
+    regle = "loyer convenu" if convenu else "loyer fixe" if fixe else f"{indice} révisé au {_fr(revise_le)}" if revise_le else f"{indice}, loyer en vigueur".strip(", ")
     return " – ".join(x for x in (f"Loyer {bail.get('code') or ''}".strip(), local, periode, regle) if x)[:100]
 
 
@@ -741,10 +767,16 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
         effet = _d(bail.get("date_effet"))
         while pas > 1 and effet and (debut.year * 12 + debut.month - effet.year * 12 - effet.month) % pas:
             debut = ajouter_mois(debut, 1)               # calé sur les termes du bail : pas d'échéance à cheval sur la révision
+    convenu = bail.get("convenu")
+    suite = (convenu or {}).get("a_venir")
+    if suite and debut >= _d(suite["depuis"]):           # la période commence au nouveau loyer convenu : c'est lui qui se facture
+        bail = {**bail, "loyer_attendu_annuel": suite["loyer"], "charges_annuelles": suite["charges"]}
     prochaine = _d(bail.get("date_prochaine_revision"))
     fixe = bail.get("indice") == SANS_INDEXATION
     if fixe:                                             # loyer fixe : douze mois, renouvelés chaque année à l'identique
         prochaine = ajouter_mois(debut, 12)
+        if suite and debut < _d(suite["depuis"]) < prochaine:
+            prochaine = _d(suite["depuis"])              # borné au nouveau loyer convenu
     loyer, revise_le, loyer_connu, periode_revisee = bail.get("loyer_attendu_annuel") or 0, _d(bail.get("date_derniere_revision")), True, False
     count = None
     if prochaine and prochaine <= debut:
@@ -777,7 +809,7 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     repris = reprendre_lignes(modele, bail, round(loyer / n, 2))
     if repris["lignes"] is not None:                 # lignes de l'abonnement existant, seul le prix du loyer change
         lignes, tva = repris["lignes"], repris["ligne_loyer"]["tva"] or tva
-    mention = (mention_speciale(bail, debut) or p.get("mention")
+    mention = (mention_speciale(bail, debut) or p.get("mention") or (f"Loyer – {bail.get('local', '')}" if convenu else "")
                or f"Loyer indexé sur l'{bail.get('indice', '')}" + (f", révisé le {_fr(revise_le)}" if revise_le and loyer_connu else "") + ".")
     reportees = lignes_bancaires(p.get("mention"), mention)   # l'IBAN de l'ancienne mention survit à son remplacement
     if reportees:
@@ -801,7 +833,7 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
     corps = {
         "customer_id": bail.get("customer_id"),
         "label": libelle_abonnement(bail, debut, ajouter_mois(debut, pas * (count - 1)) if count else None,
-                                    revise_le if periode_revisee else None, fixe),
+                                    revise_le if periode_revisee else None, fixe, bool(convenu)),
         "start": debut.isoformat(),
         "mode": {"type": reglages.get("mode", "awaiting_validation")},
         "payment_conditions": (choix or {}).get("conditions") or p.get("conditions") or reglages.get("payment_conditions", "upon_receipt"),
@@ -822,6 +854,7 @@ def proposer_abonnement(bail: dict, courant: dict | None, aujourdhui: date, regl
                      "Le montant ci-dessous est l'ancien loyer") if not loyer_connu else
                     ("Période au loyer révisé le " + _fr(revise_le) + ", bornée à la révision suivante du " + _fr(prochaine))
                     if periode_revisee else
+                    "Loyer convenu, hors indexation : abonnement de douze mois, jusqu'au prochain point" if convenu else
                     "Loyer fixe, sans indexation : abonnement de douze mois, à renouveler à l'identique" if fixe else
                     ("Borné à la prochaine révision du " + _fr(prochaine)) if count else
                     "Prochaine révision inconnue : abonnement non borné, à surveiller"}

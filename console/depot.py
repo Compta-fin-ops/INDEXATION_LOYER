@@ -9,7 +9,7 @@ import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
-from . import referentiel
+from . import convenu, referentiel
 from .pennylane_api import Client
 
 log = logging.getLogger(__name__)
@@ -216,6 +216,7 @@ def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | 
     decisions: dict[int, dict[int, str]] = {}
     for r in cx.execute("SELECT bail_id, numero, decision FROM decisions"):
         decisions.setdefault(r["bail_id"], {})[r["numero"]] = r["decision"]
+    convenus = convenu.en_vigueur(cx, aujourdhui)        # loyers retenus à la place de ceux du bail
     # une société archivée n'est plus suivie : elle n'entre dans aucune liste, sauf demande expresse de sa propre fiche
     filtre, args = ("WHERE code=?" + ("" if archives else " AND archive IS NULL"), (code,)) if code else ("WHERE archive IS NULL", ())
     sortie = []
@@ -230,6 +231,7 @@ def charger(cx: sqlite3.Connection, code: str | None = None, aujourdhui: date | 
                     indices = calcul.table_indices(referentiel.lire_indices(chemin_indices))
                 b.update(referentiel.deriver(b, indices, decisions.get(b["id"], {}), aujourdhui))
                 b["revisions_non_appliquees"] = 0        # la console le constate sur l'abonnement, plus de case à cocher
+            convenu.appliquer(b, convenus.get(b["id"]))
         abonnements = lire("abonnements", "debut")
         for a in abonnements:                            # paramètres et lignes lus dans Pennylane, conservés en JSON
             try:

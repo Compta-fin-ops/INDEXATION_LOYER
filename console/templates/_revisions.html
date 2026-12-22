@@ -1,6 +1,9 @@
 {# Tableau des réindexations : une ligne, une action. Sert à « À faire » (toutes sociétés) et à l'onglet « Révisions » d'une société. #}
+{% import "_convenu.html" as C with context %}
 {% macro action(l, retour) %}{% set a = l.action %}{% set b = l.bail %}{% set r = l.r %}
-  {% if a.type == 'valider' %}
+  {% if a.type == 'point' %}{% set k = b.convenu %}
+  <details class="agir"><summary>Faire le point</summary>{{ C.point(b, k, l.n, l.revue, l.depuis, retour) }}</details>
+  {% elif a.type == 'valider' %}
   <details class="agir"><summary>Valider</summary>
     <form method="post" action="/baux/{{ b.id }}/validation" class="volet">
       <input type="hidden" name="date_revision" value="{{ l.date.isoformat() }}"><input type="hidden" name="retour" value="{{ retour }}">
@@ -30,6 +33,7 @@
 {% endmacro %}
 
 {% macro avancement(l) %}{% set r = l.r %}{% set b = l.bail %}
+  {% if b.convenu %}<div><span class="pastille info">Loyer convenu</span> <span class="discret">{{ b.convenu.motif_lisible | lower }}</span></div>{% endif %}
   {% if l.validation == 'validee' %}<div><span class="pastille ok">{{ 'Gel validé' if l.indice == 'gel' else 'Validée' }}</span>{% if l.valide and l.valide.valide_le %} <span class="discret">le {{ l.valide.valide_le | date_fr }}, {{ l.valide.valide_par or 'auteur inconnu' }}</span>{% elif l.valide and l.valide.repute %} <span class="discret" title="Révision antérieure à la mise en service de la validation">réputée validée</span>{% endif %}</div>
   {% elif l.validation == 'a_valider' %}<div><span class="pastille a_traiter">En attente de validation bailleur</span></div>{% endif %}
   {% if l.courrier == 'envoye' %}<div class="discret">Courrier envoyé le {{ r.courrier_le | date_fr }}</div>
@@ -40,6 +44,7 @@
   {% if l.abonnement == 'cree' %}<div class="discret">Abonnement créé{% if l.sit.suivant %} : n° {{ l.sit.suivant.id }}, au {{ l.sit.suivant.debut | date_fr }}{% endif %}</div>
   {% elif l.abonnement == 'pret' %}<div>Abonnement à créer : {{ l.ab.montant | eur2 }} par échéance</div>
   {% elif l.abonnement == 'a_valider' %}<div class="discret">Abonnement après validation</div>
+  {% elif l.abonnement == 'point' %}<div class="discret">Abonnement après le point annuel</div>
   {% elif l.abonnement == 'bloque' %}<div class="negatif">Abonnement bloqué</div>{% for k in l.ab.bloquants[:1] %}<div class="discret">{{ k.detail or k.libelle }}</div>{% endfor %}
   {% elif l.abonnement == 'borner' %}<div class="negatif">Abonnement en cours à borner</div>
   {% elif l.abonnement == 'plus_tard' %}<div class="discret">Abonnement pas encore proposé{% if l.sit.courant and l.sit.courant.fin %} : en cours jusqu'au {{ l.sit.courant.fin | date_fr }}{% endif %}</div>{% endif %}
@@ -56,6 +61,7 @@
   {% for l in lignes %}{% set b = l.bail %}{% set r = l.r %}
   <tr>
     <td>{% if l.date %}<span class="fort">{{ l.date | date_fr }}</span><div class="petit {{ 'negatif' if l.jours < 0 else 'discret' }}">{{ 'dans ' ~ l.jours ~ ' j' if l.jours >= 0 else 'il y a ' ~ (-l.jours) ~ ' j' }}</div>
+      {% elif l.point %}<span class="fort">{{ l.point | date_fr }}</span><div class="petit {{ 'negatif' if l.point < aujourdhui else 'discret' }}">point annuel</div>
       {% else %}<span class="fort">Renouvellement</span><div class="petit discret">sans réindexation</div>{% endif %}</td>
     <td>{% if avec_societe %}<a class="fort" href="/dossiers/{{ l.dossier.code }}">{{ l.dossier.nom }}</a><div class="petit"><a href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}</div>
       {% else %}<a class="fort" href="/baux/{{ b.id }}">{{ b.code }}</a> {{ b.locataire }}{% endif %}</td>
@@ -77,6 +83,7 @@
 {% endmacro %}
 
 {% macro filtres(compte, action, lien, ACTIONS) %}
+{% if compte.point %}<div class="bandeau">{{ compte.point }} point(s) annuel(s) à faire sur des loyers convenus. <a class="fort" href="{{ lien(action='' if action == 'point' else 'point') }}">{{ 'Tout afficher' if action == 'point' else 'Les voir' }} →</a></div>{% endif %}
 <div class="tuiles accueil" style="grid-template-columns: repeat(5, 1fr)">
   <a class="tuile {{ 'attention' if compte.valider else 'bon' }}{{ ' choisie' if action == 'valider' }}" href="{{ lien(action='' if action == 'valider' else 'valider') }}"><div class="libelle">1 · À valider</div><div class="valeur">{{ compte.valider }}</div><div class="note">indice publié, en attente de validation du bailleur</div></a>
   <a class="tuile {{ 'attention' if compte.courrier else 'bon' }}{{ ' choisie' if action == 'courrier' }}" href="{{ lien(action='' if action == 'courrier' else 'courrier') }}"><div class="libelle">2 · Courriers à envoyer</div><div class="valeur">{{ compte.courrier }}</div><div class="note">révision validée, locataire pas encore prévenu</div></a>
