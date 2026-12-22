@@ -62,3 +62,35 @@ def test_montants_par_echeance_et_virement(tmp_path):
     assert "porter le montant à 151,31" in texte and "versée en trop" in texte
     pdf = courriers.generer_un(courriers.Societe(nom="SCI"), b, l, tmp_path / "c.pdf", aujourdhui=date(2026, 11, 25))
     assert pdf.read_bytes().startswith(b"%PDF")
+
+
+def test_le_montant_a_regler_ne_se_confond_pas_avec_le_hors_taxes(tmp_path, monkeypatch):
+    """Trois courriers, une règle : l'encadré ne porte que le TTC à payer, et tout montant hors taxes se dit tel."""
+    import re
+    from indexation_loyer.baux import Bail, DECISION_GEL_SANS
+    b = Bail(id="B01", local="Local", locataire="Pharmacie", date_effet=date(2025, 4, 1), loyer_initial_annuel_ht=24000.0,
+             charges_annuelles_ht=1200.0, indice="ILC", trimestre_base="2024-T4", periodicite_revision_ans=1, methode="Chaînée",
+             periodicite_facturation="Mensuelle", tva_pct=20.0)
+    connus = {("ILC", "2024-T4"): 135.30, ("ILC", "2025-T4"): 137.29}
+    vrai = courriers.Paragraph
+    for nom, indices, decisions, ttc in (("hausse", connus, {}, "2 555,30 €"), ("gel", connus, {("B01", 1): DECISION_GEL_SANS}, "2 520,00 €"),
+                                         ("attente", {("ILC", "2024-T4"): 135.30}, {}, "2 520,00 €")):
+        l = calcul.calculer(b, indices, horizon=date(2026, 12, 1), aujourdhui=date(2026, 4, 10), decisions=decisions)[0]
+        textes = []
+        monkeypatch.setattr(courriers, "Paragraph", lambda t, *a, **k: (textes.append(str(t).replace("\u00a0", " ")), vrai(t, *a, **k))[1])
+        courriers.generer_un(courriers.Societe(nom="SCI"), b, l, tmp_path / f"{nom}.pdf", aujourdhui=date(2026, 4, 10))
+        v = courriers.valeurs_courrier(courriers.Societe(nom="SCI"), b, l)
+        titre, montant, precision = courriers._a_regler(v, b, nom == "gel", nom == "attente")
+        assert titre == "Montant à mettre en paiement" and montant.replace("\u00a0", " ") == f"{ttc} TTC par mois", nom
+        assert "hors taxes" not in precision and "TVA compris" in precision
+        corps = " ".join(textes)
+        assert f"{ttc} TTC par mois" in corps, nom
+        # le loyer HT par échéance n'est cité dans aucune phrase, et une phrase qui chiffre du HT l'écrit en toutes lettres
+        assert "2 000,00" not in corps and "2 029,42" not in corps, nom
+        for phrase in textes:
+            if re.search(r"24 (000|352)", phrase):
+                assert "hors taxes" in phrase, phrase
+    assert courriers._de_mois(date(2026, 4, 1)) == "d'avril 2026" and courriers._de_mois(date(2026, 12, 1)) == "de décembre 2026"
+    # sans TVA ni charges, l'encadré n'annonce pas ce que le montant ne comprend pas
+    seul = Bail(**{**b.__dict__, "tva_pct": 0.0, "charges_annuelles_ht": 0.0})
+    assert courriers._a_regler(v, seul, False, True)[2].startswith("Loyer seul")

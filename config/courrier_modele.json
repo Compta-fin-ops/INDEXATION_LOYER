@@ -1,29 +1,30 @@
 {
-  "_commentaire": "Modèle des courriers d'information aux locataires. Jetons disponibles : {locataire} {local} {indice} {indice_libelle} {trimestre_reference} {valeur_reference} {trimestre_precedent} {valeur_precedente} {coefficient} {loyer_precedent_annuel} {loyer_nouveau_annuel} {loyer_precedent_echeance} {loyer_nouveau_echeance} {periodicite} {variation_pct} {date_revision} {date_effet_bail} {plafond} {bailleur} {signataire} {qualite} {unite} {mois_revision} {total_ttc_precedent} {total_ttc_nouveau}. Les montants sont HT. Adapter la formule de politesse et la référence à la clause du bail. Dépôt de garantie (paragraphes depot_hausse et depot_baisse) : {mois} {depot_nouveau} {depot_ecart}.",
+  "_commentaire": "Modèle des courriers d'information aux locataires. Jetons disponibles : {locataire} {local} {indice} {indice_libelle} {trimestre_reference} {valeur_reference} {trimestre_precedent} {valeur_precedente} {coefficient} {loyer_precedent_annuel} {loyer_nouveau_annuel} {loyer_precedent_echeance} {loyer_nouveau_echeance} {periodicite} {variation_pct} {date_revision} {date_effet_bail} {plafond} {bailleur} {signataire} {qualite} {unite} {mois_revision} {de_mois_revision} {total_ttc_precedent} {total_ttc_nouveau}. Tous les montants sont HT sauf {total_ttc_precedent} et {total_ttc_nouveau} : un montant HT doit toujours être écrit « hors taxes », et jamais par échéance dans le texte, pour qu'il ne soit pas repris dans un virement. Adapter la formule de politesse et la référence à la clause du bail. Dépôt de garantie (paragraphes depot_hausse et depot_baisse) : {mois} {depot_nouveau} {depot_ecart}.",
   "objet_application": "Révision du loyer – {local}",
   "objet_gel": "Loyer {local} – information sur la révision au {date_revision}",
   "objet_attente": "Loyer {local} – révision au {date_revision} en attente de publication de l'indice",
   "intro": "Madame, Monsieur,",
   "application": [
-    "Conformément à la clause d'indexation du bail portant sur les locaux désignés ci-dessus, le loyer est révisé à la date anniversaire du {date_revision} en fonction de la variation de l'{indice_libelle} publié par l'INSEE.",
-    "Le loyer annuel hors taxes passe de {loyer_precedent_annuel} à {loyer_nouveau_annuel} ({variation_pct}). Le détail du calcul et le montant de chaque échéance figurent ci-dessous."
+    "Conformément à la clause d'indexation du bail portant sur les locaux désignés ci-dessus, le loyer est révisé à la date anniversaire du {date_revision}, en fonction de la variation de l'{indice_libelle} publié par l'INSEE."
   ],
   "application_plafond": "En application du plafond de {plafond} prévu, le loyer retenu est limité à {loyer_nouveau_annuel} hors taxes par an.",
   "gel": [
     "Conformément à la clause d'indexation du bail portant sur les locaux désignés ci-dessus, le loyer aurait dû être révisé à la date anniversaire du {date_revision} en fonction de la variation de l'{indice_libelle} ({trimestre_reference} : {valeur_reference}, contre {valeur_precedente} au {trimestre_precedent}).",
-    "Nous vous informons que le bailleur a décidé de ne pas appliquer cette révision. Votre loyer annuel hors taxes est maintenu à {loyer_precedent_annuel}, soit {loyer_precedent_echeance} par échéance {periodicite}, jusqu'à la prochaine échéance de révision.",
+    "Nous vous informons que le bailleur a décidé de ne pas appliquer cette révision. Votre loyer est maintenu jusqu'à la prochaine échéance de révision : <b>le montant à régler reste de {total_ttc_nouveau} TTC par {unite}</b>.",
     "Cette décision est consentie à titre exceptionnel et sans renonciation aux stipulations du bail pour l'avenir."
   ],
   "gel_rattrapage": "La variation de l'indice non appliquée cette année pourra être prise en compte lors de la prochaine révision, conformément aux stipulations du bail.",
   "attente": [
     "Conformément à la clause d'indexation du bail portant sur les locaux désignés ci-dessus, le loyer est révisé à la date anniversaire du {date_revision} en fonction de la variation de l'{indice_libelle}.",
-    "L'indice du {trimestre_reference} n'ayant pas encore été publié par l'INSEE, le loyer actuel de {loyer_precedent_echeance} hors taxes par échéance {periodicite} continue d'être facturé à titre provisoire. Le nouveau loyer et le rappel correspondant vous seront notifiés dès publication."
+    "L'indice du {trimestre_reference} n'ayant pas encore été publié par l'INSEE, le loyer actuel continue d'être facturé à titre provisoire : <b>le montant à régler reste de {total_ttc_precedent} TTC par {unite}</b>. Le nouveau loyer et le rappel correspondant vous seront notifiés dès publication."
   ],
   "cloture": "Nous restons à votre disposition pour tout renseignement et vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées.",
   "mention_bas_de_page": "Document préparé par le Cabinet MCL",
-  "virement": "Le nouveau montant s'applique à compter de l'échéance de {mois_revision}. Si vous réglez votre loyer par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} par {unite}.",
+  "virement": "<b>Le montant à régler est désormais de {total_ttc_nouveau} TTC par {unite}</b>, à compter de l'échéance {de_mois_revision}. Si vous payez par virement permanent, nous vous remercions d'en porter le montant à {total_ttc_nouveau} TTC.",
   "rappel_hausse": "Le cas échéant, le complément dû depuis le {date_revision} vous sera facturé séparément.",
   "rappel_baisse": "Le cas échéant, la somme versée en trop depuis le {date_revision} vous sera remboursée ou imputée sur une prochaine échéance.",
-  "depot_hausse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est porté à {depot_nouveau}. Nous vous remercions de nous verser le complément de {depot_ecart}.",
-  "depot_baisse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est ramené à {depot_nouveau}. La différence de {depot_ecart} vous sera restituée."
+  "depot_hausse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est porté à {depot_nouveau}. Nous vous remercions de nous verser le complément de {depot_ecart}. Ce versement unique s'ajoute au montant à mettre en paiement ci-dessus, qui ne le comprend pas.",
+  "depot_baisse": "Conformément au bail, le dépôt de garantie, égal à {mois} mois de loyer hors taxes, suit la révision du loyer : il est ramené à {depot_nouveau}. La différence de {depot_ecart} vous sera restituée.",
+  "titre_detail": "Détail du calcul, pour information",
+  "loyer_ht": "Le loyer annuel hors taxes passe de {loyer_precedent_annuel} à {loyer_nouveau_annuel} ({variation_pct}). Les montants hors taxes ci-dessous servent au calcul : ce ne sont pas des montants à payer."
 }

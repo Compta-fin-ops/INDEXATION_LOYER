@@ -88,6 +88,11 @@ UNITE = {"Mensuelle": "mois", "Trimestrielle": "trimestre", "Semestrielle": "sem
 MOIS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
 
+def _de_mois(d: date) -> str:
+    mois = f"{MOIS[d.month - 1]} {d.year}"
+    return ("d'" if mois[0] in "ao" else "de ") + mois
+
+
 def montants_echeance(bail: Bail, loyer_annuel: float | None) -> dict[str, float | None]:
     """Ce que paie le locataire à chaque échéance : loyer, provision sur charges, TVA, total TTC."""
     if loyer_annuel is None:
@@ -105,6 +110,7 @@ def valeurs_courrier(societe: Societe, bail: Bail, l: calcul.LigneRevision) -> d
     avant, apres = montants_echeance(bail, l.loyer_precedent), montants_echeance(bail, nouveau)
     return {
         "unite": UNITE.get(bail.periodicite_facturation, "échéance"),
+        "de_mois_revision": _de_mois(l.echeance.date_revision),
         "mois_revision": f"{MOIS[l.echeance.date_revision.month - 1]} {l.echeance.date_revision.year}",
         "total_ttc_precedent": _eur(avant["ttc"]), "total_ttc_nouveau": _eur(apres["ttc"]),
         "locataire": bail.locataire, "local": bail.local, "indice": bail.indice,
@@ -149,16 +155,14 @@ def _nl(texte: str) -> str:
     return _xml(texte).replace("\n", "<br/>")
 
 
-def _synthese(v: dict, l: calcul.LigneRevision, gel: bool, attente: bool) -> list[tuple[str, str]]:
-    """Les trois cases qui ouvrent le courrier : le locataire y lit la réponse avant le détail."""
-    jour = f"{l.echeance.date_revision:%d/%m/%Y}"
-    if attente:
-        return [("Loyer annuel HT en cours", v["loyer_precedent_annuel"]), ("Révision du", jour), ("Indice", "Non encore publié")]
-    if gel:
-        return [("Loyer annuel HT", v["loyer_precedent_annuel"]), ("Révision du", jour), ("Décision", "Loyer maintenu")]
-    variation = f"{l.variation_pct * 100:+.2f} %".replace(".", ",").replace("-", "−") if l.variation_pct is not None else "—"
-    return [("Nouveau loyer annuel HT", f"{v['loyer_nouveau_annuel']} ({variation})"), ("À compter du", jour),
-            (f"À régler par {v['unite']}, TTC", v["total_ttc_nouveau"])]
+def _a_regler(v: dict, bail: Bail, gel: bool, attente: bool) -> tuple[str, str, str]:
+    """L'encadré qui ouvre le courrier : le montant TTC à mettre en paiement, et lui seul. Aucun montant hors taxes n'y
+    figure : c'est là que le locataire prend le chiffre de son virement."""
+    montant = v["total_ttc_precedent" if attente else "total_ttc_nouveau"]
+    compris = ["loyer"] + (["provision sur charges"] if bail.charges_annuelles_ht else []) + (["TVA"] if bail.tva_pct else [])
+    detail = (", ".join(compris[:-1]) + " et " + compris[-1] + " compris") if len(compris) > 1 else "loyer seul"
+    quand = ("montant inchangé, à titre provisoire" if attente else "montant inchangé" if gel else f"à compter de l'échéance {v['de_mois_revision']}")
+    return "Montant à mettre en paiement", f"{montant} TTC par {v['unite']}", f"{detail[0].upper()}{detail[1:]}, {quand}."
 
 
 ECHELLES = (1.0, 0.96, 0.92, 0.88, 0.84, 0.8)   # 10 pt au départ, jamais sous 8 pt
@@ -214,7 +218,7 @@ def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pat
     objet = modele["objet_gel" if gel else "objet_attente" if attente else "objet_application"].format(**vx)
     el += [Paragraph(f"Objet : {objet}", st["objet"]),
            Paragraph(f"Bail du {v['date_effet_bail']} – locaux : {_xml(bail.local)}", st["petit"]),
-           Spacer(1, 2 * mm * k), charte.synthese(_synthese(v, l, gel, attente), largeur_texte, k),
+           Spacer(1, 2 * mm * k), charte.montant_a_regler(*_a_regler(v, bail, gel, attente), largeur_texte, k),
            Spacer(1, 5 * mm * k), Paragraph(modele["intro"], st["base"])]
     if gel:
         paras = list(modele["gel"])
@@ -224,8 +228,10 @@ def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pat
         paras = list(modele["attente"])
     else:
         paras = list(modele["application"])
-        if bail.plafond_annuel_pct is not None and l.loyer_brut is not None and l.loyer_retenu is not None and l.loyer_retenu < l.loyer_brut:
-            paras.append(modele["application_plafond"])
+        avant_ttc, apres_ttc = (montants_echeance(bail, x)["ttc"] for x in (l.loyer_precedent, l.loyer_retenu))
+        if avant_ttc != apres_ttc and modele.get("virement"):      # juste sous l'encadré, avant tout montant hors taxes
+            suite = modele.get("rappel_baisse" if apres_ttc < avant_ttc else "rappel_hausse", "")
+            paras.append(modele["virement"] + (" " + suite if suite else ""))
     for ptxt in paras:
         el.append(Paragraph(ptxt.format(**vx), st["base"]))
 
@@ -240,26 +246,32 @@ def _composer(societe: Societe, bail: Bail, l: calcul.LigneRevision, chemin: Pat
                 ["Variation de l'indice", f"{(l.coefficient - 1) * 100:+.2f} %".replace(".", ",") if l.coefficient else "—"]]
         t = Table(calc, colWidths=[largeur_texte * 0.7, largeur_texte * 0.3], hAlign="LEFT")
         cadre(t, entete=False)
-        el += [Spacer(1, 1 * mm * k), t, Spacer(1, 4 * mm * k)]
+        el += [Spacer(1, 1 * mm * k), Paragraph(modele["titre_detail"], st["objet"])]
+        if not gel:
+            plafonne = bail.plafond_annuel_pct is not None and l.loyer_brut is not None and l.loyer_retenu < l.loyer_brut
+            el.append(Paragraph((modele["loyer_ht"] + (" " + modele["application_plafond"] if plafonne else "")).format(**vx), st["petit"]))
+        el += [t, Spacer(1, 4 * mm * k)]
         # 2. ce qui change pour le locataire : annuel, puis chaque échéance, jusqu'au montant TTC à régler
         u = v["unite"]
-        avant, apres = montants_echeance(bail, l.loyer_precedent), montants_echeance(bail, l.loyer_precedent if gel else l.loyer_retenu)
-        titre_col = ParagraphStyle("tc", parent=charte.ENTETE_DROITE, fontSize=9 * k, leading=11 * k)
+        apres = montants_echeance(bail, l.loyer_precedent if gel else l.loyer_retenu)
+        titre_col = ParagraphStyle("tc", parent=charte.ENTETE_DROITE, fontSize=9 * k, leading=11 * k, textColor=charte.MARINE)
         # une seule colonne de montants, ceux qui s'appliquent : l'ancien montant à régler n'est cité nulle part,
         # pour qu'il ne soit pas repris par erreur dans un virement
-        tab = [["", Paragraph("Loyer maintenu" if gel else "À compter de " + v["mois_revision"], titre_col)],
+        tab = [["", Paragraph("Loyer maintenu" if gel else "À compter " + v["de_mois_revision"], titre_col)],
                ["Loyer annuel hors taxes", v["loyer_nouveau_annuel"]],
                [f"Loyer hors taxes, par {u}", _eur(apres["loyer"])]]
         if bail.charges_annuelles_ht:
             tab.append([f"Provision sur charges hors taxes, par {u}", _eur(apres["charges"])])
         tab += [[f"TVA à {bail.tva_pct:g} %, par {u}".replace(".", ","), _eur(apres["tva"])],
-                [f"Montant à régler TTC, par {u}", _eur(apres["ttc"])]]
+                [f"MONTANT À METTRE EN PAIEMENT, TTC, par {u}", _eur(apres["ttc"])]]
         t = Table(tab, colWidths=[largeur_texte * 0.64, largeur_texte * 0.36], hAlign="LEFT")
         cadre(t, total=True)
+        # les lignes hors taxes en gris, le montant à régler sur fond marine : l'œil ne peut en retenir qu'un
+        t.setStyle(TableStyle([("TEXTCOLOR", (0, 1), (-1, -2), charte.GRIS), ("BACKGROUND", (0, 0), (-1, 0), charte.PAPIER),
+                               ("BACKGROUND", (0, -1), (-1, -1), charte.MARINE), ("TEXTCOLOR", (0, -1), (-1, -1), charte.BLANC),
+                               ("FONTSIZE", (0, -1), (-1, -1), 10.5 * k), ("TOPPADDING", (0, -1), (-1, -1), 6 * k),
+                               ("BOTTOMPADDING", (0, -1), (-1, -1), 7 * k)]))
         el += [t, Spacer(1, 5 * mm * k)]
-        if not gel and avant["ttc"] != apres["ttc"] and modele.get("virement"):
-            suite = modele.get("rappel_baisse" if apres["ttc"] < avant["ttc"] else "rappel_hausse", "")
-            el.append(Paragraph((modele["virement"] + (" " + suite if suite else "")).format(**vx), st["base"]))
         if depot and not gel and modele.get("depot_hausse"):
             # seul le montant à verser ou à restituer est chiffré : l'ancien dépôt n'est pas cité, pour éviter une confusion
             texte = modele["depot_hausse" if depot["ecart"] > 0 else "depot_baisse"]

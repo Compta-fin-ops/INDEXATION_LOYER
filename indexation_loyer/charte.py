@@ -108,6 +108,18 @@ def synthese(cases: list[tuple[str, str]], largeur: float, k: float = 1.0) -> Ta
     return t
 
 
+def montant_a_regler(etiquette: str, montant: str, precision: str, largeur: float, k: float = 1.0) -> Table:
+    """Le seul montant que le lecteur doit retenir : fond marine, chiffre en très grand, ce qu'il comprend en dessous.
+    Un seul par document, et jamais pour un montant hors taxes."""
+    haut = ParagraphStyle("mr-etiquette", parent=SURTITRE, textColor=BLANC, fontSize=9 * k, leading=12 * k, spaceAfter=3 * k)
+    gros = ParagraphStyle("mr-montant", parent=CORPS, fontName=GRAS, fontSize=24 * k, leading=29 * k, textColor=BLANC, spaceAfter=3 * k)
+    bas = ParagraphStyle("mr-precision", parent=CORPS, fontSize=9.5 * k, leading=13 * k, textColor=BLANC, spaceAfter=0)
+    t = Table([[[Paragraph(etiquette.upper(), haut), Paragraph(montant, gros), Paragraph(precision, bas)]]], colWidths=[largeur], hAlign="LEFT")
+    t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), MARINE), ("TOPPADDING", (0, 0), (-1, -1), 10 * k),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 11 * k), ("LEFTPADDING", (0, 0), (-1, -1), 14), ("RIGHTPADDING", (0, 0), (-1, -1), 14)]))
+    return t
+
+
 def logo(hauteur: float = 11 * mm):
     """Logo complet du cabinet, en marine, pour l'en-tête de première page. None si le fichier manque."""
     fichier = LOGOS / "mcl-logo-fonce.png"
